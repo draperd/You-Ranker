@@ -4,8 +4,8 @@ import type { HostFetchResult, OfflineEnv } from "../../forge-offline";
 import app from "..";
 
 // The offline fixtures through the real harness: the module context, the
-// (empty) mock REST routes and the (absent) resolvers, exactly as
-// `npm run start:offline` serves them.
+// mock REST routes (the mock Jira, covered in mock-jira.test.ts) and the
+// (absent) resolvers, exactly as `npm run start:offline` serves them.
 
 const host = createOfflineHost(app);
 
@@ -66,7 +66,7 @@ describe("getContext", () => {
 
 describe("routes", () => {
   it("answers 404 for an unmapped path", async () => {
-    const result = await fetchProduct("/rest/api/3/search/jql");
+    const result = await fetchProduct("/rest/api/3/myself");
     expect(result.status).toBe(404);
   });
 });

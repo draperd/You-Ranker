@@ -66,7 +66,7 @@ The design, the guardrails and the how-tos are in [docs/OFFLINE_MODE.md](docs/OF
 | `static/main/src/ranker/` | The orchestrator: preset → search → rank → preview → apply. Empty for now. |
 | `static/main/src/forge/` | The `ForgeClient` seam and `useForgeClient()`: the only place the UI reaches `@forge/bridge`. |
 | `static/main/src/forge-offline/` | The generic fake Forge host behind offline mode. **Don't edit it per app**: it never imports app code, so it can be updated or extracted as a whole. It has its own [README](static/main/src/forge-offline/README.md). |
-| `static/main/src/offline-fixtures/` | This app's offline configuration: the context (`context.ts`), mock REST routes (`routes.ts`, empty for now) and resolvers (`resolvers.ts`, empty: there's no backend). |
+| `static/main/src/offline-fixtures/` | This app's offline configuration: the context (`context.ts`), mock REST routes (`routes.ts`: the stateful mock Jira in `jira/`, see [Offline mock Jira](docs/OFFLINE_MODE.md#offline-mock-jira)) and resolvers (`resolvers.ts`, empty: there's no backend). |
 | `e2e/` | Playwright specs and shared fixtures (`fixtures.ts`), run against the offline build. |
 | `scripts/` | `install-e2e-browser.sh` (installs the headless Chromium, without root if need be) and `check-docs.mjs` (checks the docs' links and commands). |
 | `docs/` | [`OFFLINE_MODE.md`](docs/OFFLINE_MODE.md): how offline mode works, how to add a mock route, how to run and write e2e tests. |
