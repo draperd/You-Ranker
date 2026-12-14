@@ -2,7 +2,7 @@ import { Inline } from "@atlaskit/primitives";
 import Spinner from "@atlaskit/spinner";
 
 type LoadIndicatorProps = {
-  /** What is loading, e.g. "Loading your to dos...". */
+  /** What is loading, e.g. "Loading the issues...". */
   label: string;
 };
 

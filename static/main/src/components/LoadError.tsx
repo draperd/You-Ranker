@@ -4,7 +4,7 @@ import SectionMessage, {
 } from "@atlaskit/section-message";
 
 type LoadErrorProps = {
-  /** The headline, e.g. "Couldn't load your to dos". */
+  /** The headline, e.g. "Couldn't load the issues". */
   message: string;
   /** Optional detail, e.g. the underlying error message. */
   detail?: string;

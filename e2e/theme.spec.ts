@@ -5,7 +5,7 @@ import { expect, gotoApp, test } from "./fixtures";
 test("renders in dark mode with ?theme=dark", async ({ page }) => {
   await gotoApp(page, "?theme=dark");
   await expect(page.locator("html")).toHaveAttribute("data-color-mode", "dark");
-  await expect(page.getByRole("textbox", { name: "New to do" })).toBeVisible();
+  await expect(page.getByText("All projects", { exact: true })).toBeVisible();
 });
 
 test("renders in light mode by default", async ({ page }) => {
@@ -14,5 +14,5 @@ test("renders in light mode by default", async ({ page }) => {
     "data-color-mode",
     "light"
   );
-  await expect(page.getByRole("textbox", { name: "New to do" })).toBeVisible();
+  await expect(page.getByText("All projects", { exact: true })).toBeVisible();
 });

@@ -1,5 +1,5 @@
-# Weekly dependency updates for both npm projects (the Forge resolver at the
-# root and the Custom UI in static/main) and for the GitHub Actions in CI.
+# Weekly dependency updates for both npm projects (the build and test tooling
+# at the root and the Custom UI in static/main) and for the GitHub Actions in CI.
 # Every PR runs the same checks as .fozzie/test.json in node.js.yml.
 version: 2
 updates:

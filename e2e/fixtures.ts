@@ -1,17 +1,12 @@
 // Shared Playwright fixtures and helpers for the offline-mode e2e tests
 // (docs/OFFLINE_MODE.md, "Running and writing e2e tests").
 //
-// Every test gets a fresh BrowserContext, so the offline KVS
-// (localStorage `forge-offline:kvs:*`) and the theme start empty. Don't clear
+// Every test gets a fresh BrowserContext, so the harness's localStorage (its
+// KVS fake under `forge-offline:kvs:*`) and the theme start empty. Don't clear
 // storage in `page.addInitScript`: init scripts run on every navigation, so
-// they would wipe the persistence the tests check. Use resetOfflineStorage()
-// for a mid-test wipe instead.
-import {
-  test as base,
-  expect,
-  type Locator,
-  type Page,
-} from "@playwright/test";
+// they would wipe state a test means to keep across a reload. Use
+// resetOfflineStorage() for a mid-test wipe instead.
+import { test as base, expect, type Page } from "@playwright/test";
 
 export { expect };
 
@@ -38,7 +33,6 @@ export type OfflineFlag = {
 type OfflineHooks = {
   ops?: OfflineOp[];
   flags?: OfflineFlag[];
-  setInvokeFailures?: (keys: string[]) => void;
   clearFailures?: () => void;
   resetOfflineStorage?: () => void;
 };
@@ -94,54 +88,19 @@ export const test = base.extend<Fixtures>({
 
 /**
  * Opens the app (with an optional query string such as `?theme=dark`) and
- * waits for the "To Do" heading, then for the first `getTodos` to settle
- * (loaded or failed). `window.__forgeOffline.ready` isn't usable: the app
- * never calls `view.emitReadyEvent()`.
+ * waits for the "You Ranker" heading. `window.__forgeOffline.ready` isn't
+ * usable: the app never calls `view.emitReadyEvent()`.
  */
 export async function gotoApp(page: Page, query = ""): Promise<void> {
   await page.goto(`/${query}`);
   await waitForApp(page);
 }
 
-/** After a reload: waits for the heading and for the todos to settle. */
+/** After a reload: waits for the "You Ranker" heading. */
 export async function waitForApp(page: Page): Promise<void> {
   await expect(
-    page.getByRole("heading", { name: "To Do", exact: true })
+    page.getByRole("heading", { name: "You Ranker", exact: true })
   ).toBeVisible();
-  // The heading renders before getTodos resolves.
-  await expect(page.getByText("Loading your to dos...")).toBeHidden();
-}
-
-/**
- * The list item of the todo titled `title` (not in edit mode: there the
- * checkbox is replaced by the "Edit title of <title>" textbox, so address
- * that directly). The `<ul aria-label="To dos">` in TodoList.tsx has no
- * accessible name in the DOM (Atlaskit's Stack drops `aria-label`), so the
- * item is found by its checkbox rather than by the list's name.
- */
-export function todoItem(page: Page, title: string): Locator {
-  return todoItems(page).filter({
-    has: page.getByRole("checkbox", { name: title, exact: true }),
-  });
-}
-
-/** Every listed todo (outside edit mode), in order. */
-export function todoItems(page: Page): Locator {
-  return page.getByRole("listitem").filter({ has: page.getByRole("checkbox") });
-}
-
-/**
- * Adds a todo through the "New to do" field and waits for it to be listed.
- * Call it sequentially: the form ignores submits while one is in flight.
- */
-export async function addTodo(page: Page, title: string): Promise<void> {
-  const input = page.getByRole("textbox", { name: "New to do" });
-  await input.fill(title);
-  await input.press("Enter");
-  await expect(
-    page.getByRole("checkbox", { name: title.trim(), exact: true })
-  ).toBeVisible();
-  await expect(input).toHaveValue("");
 }
 
 /** A copy of `window.__forgeOffline.ops` (the last 50 bridge ops). */
@@ -160,23 +119,6 @@ export async function offlineFlags(page: Page): Promise<OfflineFlag[]> {
   });
 }
 
-/**
- * Makes `invoke(key)` reject for each of `keys` from the next call on (no
- * reload, so unsaved app state survives). Replaces any earlier keys.
- */
-export async function setInvokeFailures(
-  page: Page,
-  keys: string[]
-): Promise<void> {
-  await page.evaluate((failingKeys) => {
-    const hooks = (window as { __forgeOffline?: OfflineHooks }).__forgeOffline;
-    if (!hooks?.setInvokeFailures) {
-      throw new Error("window.__forgeOffline.setInvokeFailures is missing");
-    }
-    hooks.setInvokeFailures(failingKeys);
-  }, keys);
-}
-
 /** Drops every injected REST and invoke failure. */
 export async function clearFailures(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -189,8 +131,8 @@ export async function clearFailures(page: Page): Promise<void> {
 }
 
 /**
- * Wipes the offline KVS (localStorage `forge-offline:kvs:*`) without a
- * reload; reload afterwards to see the empty state.
+ * Wipes the harness's KVS fake (localStorage `forge-offline:kvs:*`) without a
+ * reload; reload afterwards to start from a clean state.
  */
 export async function resetOfflineStorage(page: Page): Promise<void> {
   await page.evaluate(() => {

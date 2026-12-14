@@ -1,14 +1,13 @@
 modules:
   jira:globalPage:
-    - key: todo-global-page
+    - key: you-ranker-global-page
       resource: main
-      resolver:
-        function: resolver
-      title: To Do
+      title: You Ranker
       layout: basic
-  function:
-    - key: resolver
-      handler: index.handler
+  jira:projectPage:
+    - key: you-ranker-project-page
+      resource: main
+      title: You Ranker
 resources:
   - key: main
     path: static/main/build
@@ -17,8 +16,8 @@ resources:
 
 permissions:
   scopes:
-    - storage:app
-    - read:jira-user
+    - read:jira-work
+    - write:jira-work
 
   content:
     styles:

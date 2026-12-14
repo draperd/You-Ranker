@@ -5,16 +5,16 @@ describe("LoadError", () => {
   it("is an alert showing the message and the detail", () => {
     render(
       <LoadError
-        message="Couldn't load your to dos"
-        detail="Resolver getTodos failed"
+        message="Couldn't load the issues"
+        detail="Jira search failed"
         onRetry={vi.fn()}
       />
     );
 
     const alert = screen.getByRole("alert");
     expect(alert).toHaveAttribute("data-testid", "load-error");
-    expect(alert).toHaveTextContent("Couldn't load your to dos");
-    expect(alert).toHaveTextContent("Resolver getTodos failed");
+    expect(alert).toHaveTextContent("Couldn't load the issues");
+    expect(alert).toHaveTextContent("Jira search failed");
   });
 
   it("renders without a detail", () => {

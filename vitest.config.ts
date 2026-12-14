@@ -6,7 +6,7 @@ export default defineConfig({
     clearMocks: true,
     coverage: {
       provider: "v8",
-      include: ["static/main/src/**/*.{ts,tsx}", "src/**/*.ts"],
+      include: ["static/main/src/**/*.{ts,tsx}"],
       exclude: [
         "**/offline-fixtures/**",
         "**/test-support/**",
@@ -26,14 +26,6 @@ export default defineConfig({
       },
     },
     projects: [
-      {
-        extends: true,
-        test: {
-          name: "resolver",
-          environment: "node",
-          include: ["src/**/*.test.ts"],
-        },
-      },
       {
         // Reuses the app's Vite config (react plugin etc.); its imports resolve
         // from static/main/node_modules. Extending a file (not `true`) doesn't
