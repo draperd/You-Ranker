@@ -60,7 +60,7 @@ The design, the guardrails and the how-tos are in [docs/OFFLINE_MODE.md](docs/OF
 | --- | --- |
 | `manifest.yml` | The Forge app: the `jira:globalPage` and `jira:projectPage` modules, the `main` resource (`static/main/build`, tunnel port 3000), scopes, the placeholder `app.id` and the `nodejs24.x` runtime. There are no Forge functions. |
 | `static/main/` | The Custom UI: Vite + React 18 + Atlaskit, its own npm project. `build/` is the production build the manifest serves. |
-| `static/main/src/jira/` | The typed Jira REST client. It takes only `RequestJira` and may import `@forge/bridge` types only (ESLint enforces this). Empty for now. |
+| `static/main/src/jira/` | The typed Jira REST client. It takes only `RequestJira` and may import `@forge/bridge` types only (ESLint enforces this). `createJiraApi`: search (JQL forced to `ORDER BY Rank ASC`), statuses, priorities, link types, changelog bulkfetch and agile rank with retries. |
 | `static/main/src/ranking/` | The pure ranking engine and move planner: no React, Atlaskit, Forge or Jira imports (ESLint enforces this). Empty for now. |
 | `static/main/src/storage/` | `localStorage` caches, presets and settings; `@forge/bridge` types only. Empty for now. |
 | `static/main/src/ranker/` | The orchestrator: preset → search → rank → preview → apply. Empty for now. |
