@@ -23,7 +23,7 @@ Built from forge-app-scaffold: offline harness, ForgeClient seam, Vitest + Playw
 
 ## Status
 
-An empty shell: a `jira:globalPage` (key `you-ranker-global-page`) and a `jira:projectPage` (key `you-ranker-project-page`), both titled "You Ranker" and both served by the same UI resource. The page shows the heading, which issues it would cover ("All projects" on the global page, "Project &lt;key&gt;" on a project page) and the placeholder "Pick a preset and press Run". The scopes are `read:jira-work` and `write:jira-work`. There's **no backend**: no Forge functions and no resolvers; the UI will call Jira's REST API directly with `requestJira`.
+An empty shell: a `jira:globalPage` (key `you-ranker-global-page`) and a `jira:projectPage` (key `you-ranker-project-page`), both titled "You Ranker" and both served by the same UI resource. The page shows the heading, which issues it would cover ("All projects" on the global page, "Project &lt;key&gt;" on a project page) and the placeholder "Pick a preset and press Run". The scopes are `read:jira-work`, `write:jira-work` and `storage:app`. The UI calls Jira's REST API directly with `requestJira`; the only backend is **one tiny resolver** (decision D4): `getUserDocument` and `putUserDocument` in `src/userDocuments.ts` keep each user's JQL presets and settings (one JSON document, `version: 1`, at most 200 000 bytes) in Forge storage (`@forge/kvs`) under `you-ranker:v1:user:<accountId>`, with the `accountId` taken from the resolver's context, never from the payload. Offline, the same code runs in the browser on a `localStorage` fake of `@forge/kvs` (keys under `forge-offline:kvs:`). Caches stay in the browser's `localStorage`.
 
 ## How it works
 
@@ -45,7 +45,7 @@ An empty shell: a `jira:globalPage` (key `you-ranker-global-page`) and a `jira:p
    │
    └── offline: the forge-offline fake host (static/main/src/forge-offline/)
                  ├── requestJira ──► REST router ──► mock routes (offline-fixtures/routes.ts)
-                 ├── invoke ──────► offline-fixtures/resolvers.ts (none: the app has no backend)
+                 ├── invoke ──────► the real src/userDocuments.ts resolvers ──► localStorage KVS
                  └── getContext, theme, modals, flags, events, dev toolbar
 ```
 
@@ -58,15 +58,16 @@ The design, the guardrails and the how-tos are in [docs/OFFLINE_MODE.md](docs/OF
 
 | Path | What it is |
 | --- | --- |
-| `manifest.yml` | The Forge app: the `jira:globalPage` and `jira:projectPage` modules, the `main` resource (`static/main/build`, tunnel port 3000), scopes, the placeholder `app.id` and the `nodejs24.x` runtime. There are no Forge functions. |
+| `manifest.yml` | The Forge app: the `jira:globalPage` and `jira:projectPage` modules, the `main` resource (`static/main/build`, tunnel port 3000), the `resolver` function (`index.handler`) both modules use, scopes, the placeholder `app.id` and the `nodejs24.x` runtime. |
+| `src/` | The backend (one Forge function). `userDocuments.ts` is the pure resolver logic (`getUserDocument`, `putUserDocument`), with the store injected and no `@forge/*` imports (ESLint enforces this); `index.ts` wires it to `@forge/kvs` and `@forge/resolver`. Tests in `src/__tests__/`. |
 | `static/main/` | The Custom UI: Vite + React 18 + Atlaskit, its own npm project. `build/` is the production build the manifest serves. |
 | `static/main/src/jira/` | The typed Jira REST client. It takes only `RequestJira` and may import `@forge/bridge` types only (ESLint enforces this). `createJiraApi`: search (JQL forced to `ORDER BY Rank ASC`), statuses, priorities, link types, changelog bulkfetch and agile rank with retries. |
 | `static/main/src/ranking/` | The pure ranking engine and move planner: no React, Atlaskit, Forge or Jira imports (ESLint enforces this). Empty for now. |
-| `static/main/src/storage/` | `localStorage` caches, presets and settings; `@forge/bridge` types only. Empty for now. |
+| `static/main/src/storage/` | `localStorage` caches, presets and settings; `@forge/bridge` types only. Presets and settings live in a per-user document: `createForgeAppStorage` keeps it in Forge KVS through `invoke` (`forgeUserDocuments.ts`, the `getUserDocument`/`putUserDocument` resolver), `createAppStorage` in `localStorage` by default. |
 | `static/main/src/ranker/` | The orchestrator: preset → search → rank → preview → apply. Empty for now. |
 | `static/main/src/forge/` | The `ForgeClient` seam and `useForgeClient()`: the only place the UI reaches `@forge/bridge`. |
 | `static/main/src/forge-offline/` | The generic fake Forge host behind offline mode. **Don't edit it per app**: it never imports app code, so it can be updated or extracted as a whole. It has its own [README](static/main/src/forge-offline/README.md). |
-| `static/main/src/offline-fixtures/` | This app's offline configuration: the context (`context.ts`), mock REST routes (`routes.ts`, empty for now) and resolvers (`resolvers.ts`, empty: there's no backend). |
+| `static/main/src/offline-fixtures/` | This app's offline configuration: the context (`context.ts`), mock REST routes (`routes.ts`, empty for now) and resolvers (`resolvers.ts`: the real `src/userDocuments.ts` resolvers on the `localStorage` KVS). |
 | `e2e/` | Playwright specs and shared fixtures (`fixtures.ts`), run against the offline build. |
 | `scripts/` | `install-e2e-browser.sh` (installs the headless Chromium, without root if need be) and `check-docs.mjs` (checks the docs' links and commands). |
 | `docs/` | [`OFFLINE_MODE.md`](docs/OFFLINE_MODE.md): how offline mode works, how to add a mock route, how to run and write e2e tests. |
@@ -114,7 +115,7 @@ That serves it on <http://localhost:4173>.
 
 ## Testing offline
 
-**Unit tests** (Vitest): the UI (`static/main/src/**/*.test.{ts,tsx}`, jsdom), with coverage thresholds set in `vitest.config.ts`:
+**Unit tests** (Vitest): the backend (`src/**/*.test.ts`, Node) and the UI (`static/main/src/**/*.test.{ts,tsx}`, jsdom), with coverage thresholds set in `vitest.config.ts`:
 
 ```bash
 npm test                 # with coverage; fails below the thresholds
@@ -139,10 +140,10 @@ On a failure, open the report with `npx playwright show-report`, and a failed te
 npm run lint && npm run format:check && npm run check:docs && npm run typecheck && npm test && npm run check:bundle && npm run test:e2e
 ```
 
-- `npm run lint`: ESLint, including the import rules that keep the harness free of app imports, `ranking/` pure and `jira/` / `storage/` to `@forge/bridge` types only.
+- `npm run lint`: ESLint, including the import rules that keep the harness free of app imports, the backend logic (`src/userDocuments.ts`) free of `@forge/*` imports, `ranking/` pure and `jira/` / `storage/` to `@forge/bridge` types only.
 - `npm run format:check`: Prettier (`npm run format` fixes it).
 - `npm run check:docs`: relative links in the docs resolve, and the npm scripts this README names exist.
-- `npm run typecheck`: TypeScript for the UI, the root tooling config and `e2e/`.
+- `npm run typecheck`: TypeScript for the UI, the backend (`src/`) with the root tooling config, and `e2e/`.
 - `npm run check:bundle`: the production build, then a check that it contains no offline code.
 
 A pre-commit hook (husky + lint-staged, installed by `npm ci`) lints and formats the files you stage. GitHub Actions (`.github/workflows/node.js.yml`) runs the gate on every push and pull request to `main`, with no secrets.
@@ -198,7 +199,7 @@ Everything above runs offline. To run the app in a real Jira site, it needs to b
    forge install --site <your-site>.atlassian.net --product jira
    ```
 
-   After the first install, `forge deploy` is enough for code changes. If you change scopes or permissions in `manifest.yml`, run `forge install --upgrade` as well.
+   After the first install, `forge deploy` is enough for code changes. If you change scopes or permissions in `manifest.yml`, run `forge install --upgrade` as well. **Existing installs need this once for the user-document resolver**: it added the `storage:app` scope and the `resolver` function, so run `forge deploy` and then `forge install --upgrade` (an admin consents to the new scope).
 
 8. **Open it:** in Jira, **Apps** → **You Ranker**, or **You Ranker** in a project's sidebar.
 

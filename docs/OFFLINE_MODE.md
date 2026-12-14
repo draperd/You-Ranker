@@ -1,6 +1,6 @@
 # Offline mode
 
-Offline mode runs this Forge Custom UI app in a plain browser, with no Atlassian site, no `forge login` and no credentials. A fake Forge host answers the app's bridge calls: Jira REST calls from mock routes, `invoke` from the app's offline resolvers (You Ranker has none: it has no backend). The unit and Playwright tests use the same harness, so they run anywhere, CI included.
+Offline mode runs this Forge Custom UI app in a plain browser, with no Atlassian site, no `forge login` and no credentials. A fake Forge host answers the app's bridge calls: Jira REST calls from mock routes, `invoke` from the app's offline resolvers (You Ranker's one backend, the `src/userDocuments.ts` resolvers, runs in the browser on a `localStorage` fake of Forge KVS). The unit and Playwright tests use the same harness, so they run anywhere, CI included.
 
 This document explains how it works and why it's built that way, then has two how-tos: [How to add a mock route](#how-to-add-a-mock-route) and [Running and writing e2e tests](#running-and-writing-e2e-tests). The harness's API reference is its own [README](../static/main/src/forge-offline/README.md). The harness was first built for the Sprint Capacity Analysis app and copied here unchanged.
 
@@ -112,7 +112,7 @@ static/main/src/
     index.ts                  # { context, routes, resolvers } satisfies OfflineAppConfig
     context.ts                # the FullContext getContext returns
     routes.ts                 # mock Jira REST routes
-    resolvers.ts              # offline resolvers: {} (the app has no backend)
+    resolvers.ts              # offline resolvers: the real src/userDocuments.ts on createLocalStorageKvs()
     __tests__/
 ```
 
@@ -137,7 +137,7 @@ React code gets the client from `useForgeClient()`. Unit tests pass a hand-writt
 1. If `import.meta.env.MODE === "offline"`, dynamically import `./forge-offline` and `./offline-fixtures`, read the URL knobs and `installOfflineHost(createOfflineHost({ ...app, knobs }))`.
 2. Then `createOnlineClient()` (the dynamic bridge import) and render.
 
-In `vite build` the mode check is the literal `false`, so the whole branch, the harness and the fixtures are dropped. `npm run check:bundle` builds for production and greps `static/main/build/` for markers only offline code contains (the harness's messages, the KVS namespace, the offline context's `siteUrl` host and `accountId`); it's part of the gate and CI. The offline build goes to its own `build-offline/` directory, so the two never mix.
+In `vite build` the mode check is the literal `false`, so the whole branch, the harness and the fixtures are dropped. `npm run check:bundle` builds for production and greps `static/main/build/` for markers only offline code contains (the harness's messages, the KVS namespace, the offline context's `siteUrl` host and `accountId`, and the backend's `Invalid user document` error, which only the offline build bundles); it's part of the gate and CI. The offline build goes to its own `build-offline/` directory, so the two never mix.
 
 One build setting matters in both modes: `legacy.inconsistentCjsInterop` in `static/main/vite.config.ts`. Vite 8 (rolldown) otherwise turns a default import of a CommonJS module that sets `exports.default` + `__esModule` into the module object instead of the component. `@atlaskit/icon` ships its `core/*` icons only as CommonJS, so without the setting React throws error #130 and the page renders blank, in production too. The e2e tests catch this; jsdom unit tests don't.
 
@@ -186,11 +186,11 @@ You Ranker doesn't open modals yet, but the harness supports them, so an app bui
 
 ### 3.10 Resolvers and the KVS fake
 
-You Ranker has no backend: no Forge functions and no resolvers. Every Jira call goes through `requestJira` from the browser. So `offline-fixtures/resolvers.ts` exports an empty `resolvers` map (`{}`); `OfflineAppConfig` requires the field.
+You Ranker's only backend is one resolver: `getUserDocument` and `putUserDocument` (`src/userDocuments.ts`), which keep each user's presets and settings document in Forge KVS. Every Jira call still goes through `requestJira` from the browser. `src/userDocuments.ts` has no `@forge/*` imports (ESLint enforces this) and takes its store as a parameter, so `offline-fixtures/resolvers.ts` imports it through the `@backend` alias (`static/main/vite.config.ts`, `static/main/tsconfig.json`) and runs the **real** functions over `createLocalStorageKvs()`, a `localStorage` store under `forge-offline:kvs:`. A user's document is at `forge-offline:kvs:you-ranker:v1:user:<accountId>`, so `?accountId=` gives each offline user their own.
 
-The harness still emulates `invoke` and Forge KVS, for an app that has them: an app registers its resolver functions in `offline-fixtures/resolvers.ts`, optionally over `createLocalStorageKvs()`, a `localStorage` store under `forge-offline:kvs:`. `forge-offline/resolvers/invoke.ts` mirrors `@forge/resolver`: the handler gets `{ payload: payload || {}, context }` with the payload JSON-copied and the context built from `config.context` plus `accountId`, `installContext`, `license`, `jobId` and `installation`; results are JSON round-tripped; an unknown function key rejects with `Resolver has no definition for '<key>'.`. `?offlineFailInvoke=<key>` and `setInvokeFailures([...])` make a key reject before the resolver runs.
+`forge-offline/resolvers/invoke.ts` mirrors `@forge/resolver`: the handler gets `{ payload: payload || {}, context }` with the payload JSON-copied and the context built from `config.context` plus `accountId`, `installContext`, `license`, `jobId` and `installation`; results are JSON round-tripped; an unknown function key rejects with `Resolver has no definition for '<key>'.`. `?offlineFailInvoke=<key>` and `setInvokeFailures([...])` make a key reject before the resolver runs.
 
-With no resolvers, any `invoke` rejects with that "no definition" error, as it would in a real Jira. `resetOfflineStorage()` (the toolbar's "Reset storage", or `window.__forgeOffline.resetOfflineStorage()`) clears the namespace.
+Any other function key rejects with that "no definition" error, as it would in a real Jira. `resetOfflineStorage()` (the toolbar's "Reset storage", or `window.__forgeOffline.resetOfflineStorage()`) clears the namespace.
 
 ### 3.11 Dev toolbar and test hooks
 

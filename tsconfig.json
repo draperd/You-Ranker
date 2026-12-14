@@ -8,8 +8,7 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
-    "noEmit": true,
-    "types": []
+    "types": ["vitest/globals"]
   },
-  "include": ["vitest.config.ts"]
+  "include": ["src/**/*.ts", "vitest.config.ts"]
 }
