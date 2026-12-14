@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { scopeLabel } from "../App";
 import { ForgeClientProvider, type FullContext } from "../forge";
 import RenderView from "../RenderView";
@@ -38,7 +45,7 @@ const rawIssue = (
   },
 });
 
-type Searches = { jql: string }[];
+type Searches = { jql: string; fields?: string[] }[];
 
 /** A tiny Jira: two issues, To Do ranked above Done; YR-2 needs its changelog. */
 function jiraRoutes(
@@ -77,7 +84,7 @@ function jiraRoutes(
       });
     }
     if (path === "/rest/api/3/search/jql" && method === "POST") {
-      searches.push(JSON.parse(String(init?.body)) as { jql: string });
+      searches.push(JSON.parse(String(init?.body)) as Searches[number]);
       return searchReply();
     }
     if (path === "/rest/api/3/changelog/bulkfetch" && method === "POST") {
@@ -167,6 +174,59 @@ describe("App", () => {
     expect(
       screen.queryByText("Pick a preset and press Run")
     ).not.toBeInTheDocument();
+  });
+
+  it("runs with the settings saved in the Settings panel", async () => {
+    const searches: Searches = [];
+    const fake = createFakeForgeClient({ requestJira: jiraRoutes(searches) });
+    const { client } = await renderApp(fake);
+    await presetLoaded("My open sprints");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    });
+    expect(client.requestJira).toHaveBeenCalledWith(
+      "/rest/api/3/issueLinkType",
+      expect.anything()
+    );
+    const start = screen.getByLabelText("Start date field");
+    fireEvent.change(start, { target: { value: "customfield_10015" } });
+    fireEvent.blur(start);
+    await waitFor(() =>
+      expect(fake.userDocument).toMatchObject({
+        settings: { todoStartDateField: "customfield_10015" },
+      })
+    );
+
+    fireEvent.click(runButton());
+    expect(
+      await screen.findByText("2 issues · 1 to move · 1 rank calls")
+    ).toBeVisible();
+    const fieldsOf = (index: number) => searches[index]?.fields;
+    expect(fieldsOf(0)).toContain("customfield_10015");
+
+    const order = screen.getByLabelText("To Do order");
+    fireEvent.focus(order);
+    fireEvent.keyDown(order, { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "Created" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByLabelText("Start date field")
+      ).not.toBeInTheDocument()
+    );
+    expect(fake.userDocument).toMatchObject({
+      settings: {
+        todoStrategy: "created",
+        todoStartDateField: "customfield_10015",
+      },
+    });
+
+    fireEvent.click(runButton());
+    await waitFor(() => expect(searches).toHaveLength(2));
+    expect(fieldsOf(1)).not.toContain("customfield_10015");
+    expect(
+      await screen.findByText("2 issues · 1 to move · 1 rank calls")
+    ).toBeVisible();
   });
 
   it("says when the issues are already in order", async () => {

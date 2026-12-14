@@ -14,6 +14,7 @@
     "@atlaskit/icon": "^38.2.0",
     "@atlaskit/primitives": "^22.9.0",
     "@atlaskit/section-message": "^10.3.0",
+    "@atlaskit/select": "^23.3.9",
     "@atlaskit/spinner": "^20.4.4",
     "@atlaskit/textfield": "^11.0.0",
     "@atlaskit/tokens": "^20.15.0",
