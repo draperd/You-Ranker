@@ -41,9 +41,10 @@ export default tseslint.config(
   // Not the type-checked variants: they are slow and need the project service.
   ...tseslint.configs.recommended,
   {
-    // Root tooling configs (vitest.config.ts etc.), scripts and the
-    // Playwright specs (e2e/), which run in Node.
+    // Forge backend (src/), root tooling configs (vitest.config.ts etc.),
+    // scripts and the Playwright specs (e2e/), which run in Node.
     files: [
+      "src/**/*.ts",
       "*.{js,ts,mjs}",
       "static/main/scripts/**/*.mjs",
       "scripts/**/*.mjs",
@@ -177,6 +178,25 @@ export default tseslint.config(
           ],
           patterns: [
             { group: ["@forge/bridge/*"], message: bridgeTypesOnlyMessage },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // Offline mode bundles src/userDocuments.ts into the browser, and Vite
+    // would resolve @forge/* from the root node_modules, so keep it Forge-free.
+    files: ["src/userDocuments.ts"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@forge/*"],
+              message:
+                "src/userDocuments.ts is imported by the offline browser bundle; inject Forge services from src/index.ts instead.",
+            },
           ],
         },
       ],

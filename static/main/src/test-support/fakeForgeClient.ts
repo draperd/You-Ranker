@@ -12,17 +12,30 @@ export type FakeForgeClientOptions = {
 
 export type FakeForgeClient = {
   client: ForgeClient;
+  /** What putUserDocument last stored (undefined until then). */
+  readonly userDocument: unknown;
 };
 
 /**
  * A ForgeClient for UI tests: `requestJira` answers 404 for every path (no
- * Jira mocks yet), `invoke` rejects (the app has no backend), and the view
- * is stubbed. Everything else is a vi.fn().
+ * Jira mocks yet), `invoke` serves the app's resolver (getUserDocument and
+ * putUserDocument, from memory) and rejects any other key, and the view is
+ * stubbed. Everything else is a vi.fn().
  */
 export function createFakeForgeClient({
   extension = { type: "jira:globalPage" },
 }: FakeForgeClientOptions = {}): FakeForgeClient {
-  const invoke = vi.fn(async (functionKey: string) => {
+  let userDocument: unknown;
+  const invoke = vi.fn(async (functionKey: string, payload?: unknown) => {
+    if (functionKey === "getUserDocument") {
+      return { document: userDocument ?? null };
+    }
+    if (functionKey === "putUserDocument") {
+      userDocument = structuredClone(
+        (payload as { document?: unknown } | undefined)?.document
+      );
+      return { ok: true };
+    }
     throw new Error(`No resolver for ${functionKey}`);
   });
 
@@ -57,5 +70,10 @@ export function createFakeForgeClient({
     router: { navigate: vi.fn(), open: vi.fn(), reload: vi.fn() },
   } as unknown as ForgeClient;
 
-  return { client };
+  return {
+    client,
+    get userDocument() {
+      return userDocument;
+    },
+  };
 }
