@@ -9,12 +9,12 @@ const buildDir = join(dirname(fileURLToPath(import.meta.url)), "..", "build");
 
 // Markers that only offline code contains.
 const markers = [
-  "Offline Olive", // the offline user fixture (src/offline-fixtures/routes.ts)
+  "offline.atlassian.net", // the offline context's siteUrl (src/offline-fixtures/context.ts)
+  "offline-user-1", // the offline context's accountId (src/offline-fixtures/context.ts)
   "No mock for", // the offline router's 404 message
   "[forge-offline]", // the offline host's messages
   "forge-offline:kvs:", // the offline KVS fake's namespace
   "Resolver has no definition", // the offline invoke emulation
-  "Invalid todo title", // the backend resolvers (src/todos.ts)
 ];
 
 if (!existsSync(buildDir)) {

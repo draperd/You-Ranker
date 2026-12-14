@@ -1,35 +1,29 @@
-# forge-app-scaffold
+# You Ranker
 
-A starting point for [Atlassian Forge](https://developer.atlassian.com/platform/forge/) **Custom UI** apps that **run and are tested offline out of the box**: no Atlassian site, no `forge login`, no credentials.
+You Ranker is an [Atlassian Forge](https://developer.atlassian.com/platform/forge/) **Custom UI** app for Jira that re-ranks the issues of a sprint, a backlog or a Plan in one click: Done first, then In Progress, then To Do. It respects Blocks links, so a blocker always ranks above what it blocks, and after a preview it applies the change with the fewest rank moves.
 
-Why that matters:
+Built from forge-app-scaffold: offline harness, ForgeClient seam, Vitest + Playwright gate. It runs and is tested offline, with no Atlassian site and no credentials:
 
-- **A fast inner loop.** `npm run dev:offline` runs the real app, with the real `@forge/bridge`, in a plain browser with hot reload. You don't deploy, install or tunnel to see a change.
-- **Regression tests without secrets.** Unit tests (Vitest) and end-to-end tests (Playwright, against the offline build) run anywhere, including CI, because nothing talks to a real Atlassian site.
-
-Fork it, rename it, register it as your own Forge app, and replace the example with your app.
+- **A fast inner loop.** `npm run dev:offline` runs the real app, with the real `@forge/bridge`, in a plain browser with hot reload.
+- **Regression tests without secrets.** Unit tests (Vitest) and end-to-end tests (Playwright, against the offline build) run anywhere, including CI.
 
 ## Contents
 
-- [The example app](#the-example-app)
+- [Status](#status)
 - [How it works](#how-it-works)
 - [Repo layout](#repo-layout)
 - [Prerequisites](#prerequisites)
 - [Quick start (offline)](#quick-start-offline)
 - [Testing offline](#testing-offline)
 - [Make it yours: deploy to your own site](#make-it-yours-deploy-to-your-own-site)
-- [Building your own app from it](#building-your-own-app-from-it)
+- [Extending it](#extending-it)
 - [Limitations](#limitations)
 - [Further reading](#further-reading)
 - [Licence](#licence)
 
-## The example app
+## Status
 
-A **To Do list on a Jira global page** (`manifest.yml`: module `jira:globalPage`, key `todo-global-page`, title "To Do"). You can add, edit, complete and delete to dos, filter them (all, active, completed) and clear the completed ones.
-
-- **Storage:** deployed, the list is kept in Forge storage (`@forge/kvs`). Offline, it's kept in the browser's `localStorage` under `forge-offline:kvs:`, by a fake of `@forge/kvs` that runs the same backend code. Either way there's **one list per user**, under the key `todos:<accountId>`, with the `accountId` taken from the resolver's context.
-- **Backend:** five resolver functions (`getTodos`, `addTodo`, `updateTodo`, `deleteTodo`, `clearCompleted`) in `src/todos.ts`, called from the UI with `invoke`.
-- **Jira REST:** the "Hello, &lt;name&gt;" greeting (`static/main/src/components/Greeting.tsx`) calls `requestJira('/rest/api/3/myself')`. It's the example of a REST call that offline mode answers from a mock route ("Offline Olive").
+An empty shell: a `jira:globalPage` (key `you-ranker-global-page`) and a `jira:projectPage` (key `you-ranker-project-page`), both titled "You Ranker" and both served by the same UI resource. The page shows the heading, which issues it would cover ("All projects" on the global page, "Project &lt;key&gt;" on a project page) and the placeholder "Pick a preset and press Run". The scopes are `read:jira-work` and `write:jira-work`. There's **no backend**: no Forge functions and no resolvers; the UI will call Jira's REST API directly with `requestJira`.
 
 ## How it works
 
@@ -47,11 +41,11 @@ A **To Do list on a Jira global page** (`manifest.yml`: module `jira:globalPage`
    ▼
  globalThis.__bridge.callBridge(op, payload)
    │
-   ├── online:  the Atlassian host (Jira) ──► Jira REST, your Forge functions, Forge storage
+   ├── online:  the Atlassian host (Jira) ──► Jira REST
    │
    └── offline: the forge-offline fake host (static/main/src/forge-offline/)
                  ├── requestJira ──► REST router ──► mock routes (offline-fixtures/routes.ts)
-                 ├── invoke ──────► the real src/todos.ts resolvers ──► localStorage KVS
+                 ├── invoke ──────► offline-fixtures/resolvers.ts (none: the app has no backend)
                  └── getContext, theme, modals, flags, events, dev toolbar
 ```
 
@@ -64,12 +58,15 @@ The design, the guardrails and the how-tos are in [docs/OFFLINE_MODE.md](docs/OF
 
 | Path | What it is |
 | --- | --- |
-| `manifest.yml` | The Forge app: the `jira:globalPage` module, the `resolver` function, the `main` resource (`static/main/build`, tunnel port 3000), scopes, the placeholder `app.id` and the `nodejs24.x` runtime. |
-| `src/` | The backend (Forge functions). `todos.ts` is the pure resolver logic, with the store injected and no `@forge/*` imports; `index.ts` wires it to `@forge/kvs` and `@forge/resolver`. Tests in `src/__tests__/`. |
+| `manifest.yml` | The Forge app: the `jira:globalPage` and `jira:projectPage` modules, the `main` resource (`static/main/build`, tunnel port 3000), scopes, the placeholder `app.id` and the `nodejs24.x` runtime. There are no Forge functions. |
 | `static/main/` | The Custom UI: Vite + React 18 + Atlaskit, its own npm project. `build/` is the production build the manifest serves. |
+| `static/main/src/jira/` | The typed Jira REST client. It takes only `RequestJira` and may import `@forge/bridge` types only (ESLint enforces this). Empty for now. |
+| `static/main/src/ranking/` | The pure ranking engine and move planner: no React, Atlaskit, Forge or Jira imports (ESLint enforces this). Empty for now. |
+| `static/main/src/storage/` | `localStorage` caches, presets and settings; `@forge/bridge` types only. Empty for now. |
+| `static/main/src/ranker/` | The orchestrator: preset → search → rank → preview → apply. Empty for now. |
 | `static/main/src/forge/` | The `ForgeClient` seam and `useForgeClient()`: the only place the UI reaches `@forge/bridge`. |
 | `static/main/src/forge-offline/` | The generic fake Forge host behind offline mode. **Don't edit it per app**: it never imports app code, so it can be updated or extracted as a whole. It has its own [README](static/main/src/forge-offline/README.md). |
-| `static/main/src/offline-fixtures/` | This app's offline configuration: the context (`context.ts`), mock REST routes (`routes.ts`) and resolvers (`resolvers.ts`). |
+| `static/main/src/offline-fixtures/` | This app's offline configuration: the context (`context.ts`), mock REST routes (`routes.ts`, empty for now) and resolvers (`resolvers.ts`, empty: there's no backend). |
 | `e2e/` | Playwright specs and shared fixtures (`fixtures.ts`), run against the offline build. |
 | `scripts/` | `install-e2e-browser.sh` (installs the headless Chromium, without root if need be) and `check-docs.mjs` (checks the docs' links and commands). |
 | `docs/` | [`OFFLINE_MODE.md`](docs/OFFLINE_MODE.md): how offline mode works, how to add a mock route, how to run and write e2e tests. |
@@ -84,14 +81,14 @@ The design, the guardrails and the how-tos are in [docs/OFFLINE_MODE.md](docs/OF
 
 ## Quick start (offline)
 
-The repo has two npm projects, each with its own lockfile: the root (backend and tooling) and `static/main` (the UI). Install both, then start the offline dev server:
+The repo has two npm projects, each with its own lockfile: the root (tooling) and `static/main` (the UI). Install both, then start the offline dev server:
 
 ```bash
 npm ci && npm ci --prefix static/main
 npm run dev:offline
 ```
 
-Open <http://localhost:3000>. You get the To Do page with "Hello, Offline Olive", and your to dos persist across reloads (in `localStorage`). The dev server hot-reloads both the UI and the backend code in `src/todos.ts`.
+Open <http://localhost:3000>. You get the You Ranker global page. To see the project page instead, open <http://localhost:3000/?ctx.moduleKey=you-ranker-project-page&ctx.extension.type=jira:projectPage&ctx.extension.project.key=YR&ctx.extension.project.id=10000>.
 
 **Dev toolbar:** the "Offline" button in the bottom-right corner opens a small panel with a light / dark / auto theme switch, a context editor (account id, locale and so on, applied with a reload), "Reset storage", and the most recent bridge calls with their status (failures marked ✕).
 
@@ -100,9 +97,8 @@ Open <http://localhost:3000>. You get the To Do page with "Hello, Offline Olive"
 | Knob | Effect |
 | --- | --- |
 | `?theme=dark` | Colour mode: `light`, `dark` or `auto`. |
-| `?accountId=someone-else` | Another user. Each user has their own list, so this shows an empty one. |
-| `?offlineFailInvoke=addTodo` | Makes `invoke("addTodo")` reject, to see the app's error handling. Repeatable. |
-| `?offlineFail=500:GET /rest/api/3/myself` | Answers matching REST calls with an error (`[<status>:][<METHOD> ]<path>`). Repeatable. |
+| `?accountId=someone-else` | Another user. |
+| `?offlineFail=503:POST /rest/api/3/search/jql` | Answers matching REST calls with an error (`[<status>:][<METHOD> ]<path>`). Repeatable. |
 | `?offlineLatency=500` | Delays every REST answer by 500 ms (or set `VITE_OFFLINE_LATENCY_MS`). |
 | `?offlineToolbar=0` | Hides the dev toolbar. |
 
@@ -118,10 +114,10 @@ That serves it on <http://localhost:4173>.
 
 ## Testing offline
 
-**Unit tests** (Vitest): the backend (`src/**/*.test.ts`, Node) and the UI (`static/main/src/**/*.test.{ts,tsx}`, jsdom), with coverage thresholds set in `vitest.config.ts`:
+**Unit tests** (Vitest): the UI (`static/main/src/**/*.test.{ts,tsx}`, jsdom), with coverage thresholds set in `vitest.config.ts`:
 
 ```bash
-npm test                 # both projects, with coverage; fails below the thresholds
+npm test                 # with coverage; fails below the thresholds
 npm run test:coverage    # the same, named for what it does
 npm run test:watch       # watch mode
 ```
@@ -132,7 +128,7 @@ npm run test:watch       # watch mode
 bash scripts/install-e2e-browser.sh        # once per machine (works without root)
 npm run test:e2e                           # builds the offline app, serves it on :4173, runs every spec
 npm run test:e2e:ui                        # Playwright's UI mode, for writing and debugging specs
-npx playwright test e2e/todo-crud.spec.ts  # one file
+npx playwright test e2e/shell.spec.ts     # one file
 ```
 
 On a failure, open the report with `npx playwright show-report`, and a failed test's trace with `npx playwright show-trace test-results/<test>/trace.zip`.
@@ -143,10 +139,10 @@ On a failure, open the report with `npx playwright show-report`, and a failed te
 npm run lint && npm run format:check && npm run check:docs && npm run typecheck && npm test && npm run check:bundle && npm run test:e2e
 ```
 
-- `npm run lint`: ESLint, including the import rules that keep the harness and the backend logic free of app and Forge imports.
+- `npm run lint`: ESLint, including the import rules that keep the harness free of app imports, `ranking/` pure and `jira/` / `storage/` to `@forge/bridge` types only.
 - `npm run format:check`: Prettier (`npm run format` fixes it).
 - `npm run check:docs`: relative links in the docs resolve, and the npm scripts this README names exist.
-- `npm run typecheck`: TypeScript for the UI, the backend and `e2e/`.
+- `npm run typecheck`: TypeScript for the UI, the root tooling config and `e2e/`.
 - `npm run check:bundle`: the production build, then a check that it contains no offline code.
 
 A pre-commit hook (husky + lint-staged, installed by `npm ci`) lints and formats the files you stage. GitHub Actions (`.github/workflows/node.js.yml`) runs the gate on every push and pull request to `main`, with no secrets.
@@ -165,10 +161,10 @@ Everything above runs offline. To run the app in a real Jira site, it needs to b
 
 2. **Rename it.** Change:
    - `name` in `package.json` and in `static/main/package.json`, then run `npm install && npm install --prefix static/main` to refresh the lockfiles;
-   - in `manifest.yml`, the module's `title` and `key` (`todo-global-page`);
+   - in `manifest.yml`, the modules' `title` and `key` (`you-ranker-global-page`, `you-ranker-project-page`);
    - **and keep the offline mirror in step:** `moduleKey` and the end of `localId` in `static/main/src/offline-fixtures/context.ts`. The `moduleKey` is asserted in `static/main/src/offline-fixtures/__tests__/offline-fixtures.test.ts`.
 
-   If you change the "To Do" heading, also update `static/main/src/App.tsx`, the `<title>` in `static/main/index.html`, `static/main/src/__tests__/App.test.tsx` and `gotoApp` / `waitForApp` in `e2e/fixtures.ts`.
+   If you change the "You Ranker" heading, also update `static/main/src/App.tsx`, the `<title>` in `static/main/index.html`, `static/main/src/__tests__/App.test.tsx` and `gotoApp` / `waitForApp` in `e2e/fixtures.ts`.
 
 3. **Install the Forge CLI and log in** with an Atlassian API token (create one at <https://id.atlassian.com/manage-profile/security/api-tokens>):
 
@@ -204,7 +200,7 @@ Everything above runs offline. To run the app in a real Jira site, it needs to b
 
    After the first install, `forge deploy` is enough for code changes. If you change scopes or permissions in `manifest.yml`, run `forge install --upgrade` as well.
 
-8. **Open it:** in Jira, **Apps** → **To Do** (or your new title).
+8. **Open it:** in Jira, **Apps** → **You Ranker**, or **You Ranker** in a project's sidebar.
 
 9. **Develop against the site with live reload** (optional). Run the **online** dev server (port 3000, the manifest's `tunnel.port`) and the tunnel in two terminals:
 
@@ -216,25 +212,17 @@ Everything above runs offline. To run the app in a real Jira site, it needs to b
    forge tunnel
    ```
 
-   Don't use `dev:offline` here: under the tunnel the app must talk to the real host. In dev mode, Vite's React Refresh preamble is an inline script, which the Custom UI content security policy may block under the tunnel; production builds have no inline scripts. `forge tunnel --local-storage` routes Forge storage to a local Docker-backed store instead of the site's (it needs Docker).
+   Don't use `dev:offline` here: under the tunnel the app must talk to the real host. In dev mode, Vite's React Refresh preamble is an inline script, which the Custom UI content security policy may block under the tunnel; production builds have no inline scripts.
 
-10. **Read the logs** of your functions:
+10. **Read the logs** (the app has no functions yet, so these are mostly install and tunnel events):
 
     ```bash
     forge logs --since 15m
     ```
 
-> **Not covered by CI.** CI and the gate have no Forge credentials, so steps 3 to 10 aren't checked automatically. Do at least one real-site check (deploy, install, add a to do, reload) before you release.
+> **Not covered by CI.** CI and the gate have no Forge credentials, so steps 3 to 10 aren't checked automatically. Do at least one real-site check (deploy, install, open both pages) before you release.
 
-## Building your own app from it
-
-### Add a resolver
-
-1. Write it as a pure function in `createTodoResolvers` in `src/todos.ts`, or in a new module that takes its `KeyValueStore` by injection the same way. Don't import `@forge/*` there (ESLint enforces this for `todos.ts`): offline mode bundles that code into the browser.
-2. Register it for production with `.define("myResolver", myResolver)` in `src/index.ts`.
-3. Test it in `src/__tests__/`, against an in-memory store.
-4. Offline needs nothing more: `static/main/src/offline-fixtures/resolvers.ts` registers every function `createTodoResolvers` returns. A resolver in a new module needs adding there too.
-5. Call it from the UI with `useForgeClient().invoke("myResolver", payload)`.
+## Extending it
 
 ### Add a mocked REST route
 
@@ -255,37 +243,19 @@ If the endpoint needs a new scope, add it to `permissions.scopes` in `manifest.y
 Create `e2e/<feature>.spec.ts`, import `test` and `expect` from `./fixtures` (not from `@playwright/test`, so unexpected console errors fail the test), and start with `gotoApp(page)`:
 
 ```ts
-import { addTodo, expect, gotoApp, test, todoItems } from "./fixtures";
+import { expect, gotoApp, test } from "./fixtures";
 
-test("adds a to do", async ({ page }) => {
+test("shows the empty state", async ({ page }) => {
   await gotoApp(page);
-  await addTodo(page, "Write the release notes");
-  await expect(todoItems(page)).toHaveCount(1);
+  await expect(page.getByText("Pick a preset and press Run")).toBeVisible();
 });
 ```
 
 The helpers, error handling and isolation rules are in [Running and writing e2e tests](docs/OFFLINE_MODE.md#running-and-writing-e2e-tests).
 
-### Switch the module type
+### Emulate the project page
 
-To make it, say, a `jira:projectPage`, `jira:issuePanel` or `confluence:globalPage`:
-
-1. Change the module in `manifest.yml` (check the module's name and required fields in the [Forge module reference](https://developer.atlassian.com/platform/forge/manifest-reference/modules/)).
-2. Change `extension` in `static/main/src/offline-fixtures/context.ts` to what that module's context has, e.g. `{ type: "jira:projectPage", project: { id: "10000", key: "TODO", type: "software" } }`, and update `moduleKey` and `localId` (and the test that asserts them).
-3. Install with the matching product, e.g. `forge install --site <your-site>.atlassian.net --product confluence`.
-
-### Strip out the To Do example
-
-The example is:
-
-- `src/todos.ts`, `src/__tests__/todos.test.ts` and the `.define(...)` calls in `src/index.ts`;
-- `static/main/src/App.tsx`, `static/main/src/components/*`, and their tests (`static/main/src/__tests__/App.test.tsx`, `static/main/src/components/__tests__/`);
-- the routes in `static/main/src/offline-fixtures/routes.ts` and the `createTodoResolvers` import in `offline-fixtures/resolvers.ts` (and the tests in `offline-fixtures/__tests__/`);
-- every `e2e/*.spec.ts` (keep `e2e/fixtures.ts`, but update `gotoApp` / `waitForApp` for your heading);
-- the app-specific markers in `static/main/scripts/check-bundle.mjs` ("Offline Olive", "Invalid todo title"): replace them with strings only your offline fixtures and backend contain;
-- the coverage thresholds in `vitest.config.ts`, which were measured for the example.
-
-Keep the harness (`static/main/src/forge-offline/`), the seam (`static/main/src/forge/`), `static/main/src/index.tsx`, `RenderView.tsx`, the offline-fixtures structure (`index.ts`, `context.ts`) and the configs (Vite, Vitest, Playwright, ESLint, Prettier, TypeScript, CI, `.fozzie/`).
+The offline context is the global page's (`static/main/src/offline-fixtures/context.ts`). Override it with `?ctx.` knobs to get the project page: `?ctx.moduleKey=you-ranker-project-page&ctx.extension.type=jira:projectPage&ctx.extension.project.key=YR&ctx.extension.project.id=10000` (see `e2e/shell.spec.ts`).
 
 ## Limitations
 

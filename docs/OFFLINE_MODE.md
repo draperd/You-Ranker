@@ -1,6 +1,6 @@
 # Offline mode
 
-Offline mode runs this Forge Custom UI app in a plain browser, with no Atlassian site, no `forge login` and no credentials. A fake Forge host answers the app's bridge calls: Jira REST calls from mock routes, `invoke` from the app's real resolver code over a `localStorage` key-value store. The unit and Playwright tests use the same harness, so they run anywhere, CI included.
+Offline mode runs this Forge Custom UI app in a plain browser, with no Atlassian site, no `forge login` and no credentials. A fake Forge host answers the app's bridge calls: Jira REST calls from mock routes, `invoke` from the app's offline resolvers (You Ranker has none: it has no backend). The unit and Playwright tests use the same harness, so they run anywhere, CI included.
 
 This document explains how it works and why it's built that way, then has two how-tos: [How to add a mock route](#how-to-add-a-mock-route) and [Running and writing e2e tests](#running-and-writing-e2e-tests). The harness's API reference is its own [README](../static/main/src/forge-offline/README.md). The harness was first built for the Sprint Capacity Analysis app and copied here unchanged.
 
@@ -112,16 +112,17 @@ static/main/src/
     index.ts                  # { context, routes, resolvers } satisfies OfflineAppConfig
     context.ts                # the FullContext getContext returns
     routes.ts                 # mock Jira REST routes
-    resolvers.ts              # the real src/todos.ts resolvers over a localStorage KVS
+    resolvers.ts              # offline resolvers: {} (the app has no backend)
     __tests__/
 ```
 
 Import rules, enforced by ESLint (`eslint.config.mjs`):
 
 - `forge-offline/**` may import only `@forge/bridge` *types*, `@atlaskit/tokens/set-global-theme`, `history` and its own files. That keeps it extractable into its own package, and it's why you shouldn't edit it per app.
-- `offline-fixtures/**` may import `forge-offline`, app types and the backend (`@backend/*`), but no React components.
+- `offline-fixtures/**` may import `forge-offline` and app types, but no React components.
 - The rest of the app must not import `@forge/bridge`: it goes through `forge/` (`useForgeClient()`, or a `ForgeClient` parameter in non-React code).
-- `src/todos.ts` (the backend logic that offline mode bundles into the browser) must not import `@forge/*`.
+- `ranking/**` is the pure ranking engine: no `react`, `react-dom`, `@atlaskit/*` or `@forge/*` imports, and nothing from `forge/`, `forge-offline/` or `jira/`.
+- `jira/**` and `storage/**` may import `@forge/bridge` *types* only; they take `RequestJira` (or a `ForgeClient`) as a parameter.
 
 ### 3.4 `ForgeClient`
 
@@ -136,7 +137,7 @@ React code gets the client from `useForgeClient()`. Unit tests pass a hand-writt
 1. If `import.meta.env.MODE === "offline"`, dynamically import `./forge-offline` and `./offline-fixtures`, read the URL knobs and `installOfflineHost(createOfflineHost({ ...app, knobs }))`.
 2. Then `createOnlineClient()` (the dynamic bridge import) and render.
 
-In `vite build` the mode check is the literal `false`, so the whole branch, the harness and the fixtures are dropped. `npm run check:bundle` builds for production and greps `static/main/build/` for markers only offline code contains (the harness's messages, the KVS namespace, the mock user "Offline Olive", the backend's validation message); it's part of the gate and CI. The offline build goes to its own `build-offline/` directory, so the two never mix.
+In `vite build` the mode check is the literal `false`, so the whole branch, the harness and the fixtures are dropped. `npm run check:bundle` builds for production and greps `static/main/build/` for markers only offline code contains (the harness's messages, the KVS namespace, the offline context's `siteUrl` host and `accountId`); it's part of the gate and CI. The offline build goes to its own `build-offline/` directory, so the two never mix.
 
 One build setting matters in both modes: `legacy.inconsistentCjsInterop` in `static/main/vite.config.ts`. Vite 8 (rolldown) otherwise turns a default import of a CommonJS module that sets `exports.default` + `__esModule` into the module object instead of the component. `@atlaskit/icon` ships its `core/*` icons only as CommonJS, so without the setting React throws error #130 and the page renders blank, in production too. The e2e tests catch this; jsdom unit tests don't.
 
@@ -155,9 +156,17 @@ The details are in [How to add a mock route](#how-to-add-a-mock-route).
 
 ### 3.7 Context and theme
 
-`offline-fixtures/context.ts` is a complete `FullContext` for the manifest's `jira:globalPage` module: `accountId` `offline-user-1`, `moduleKey` `todo-global-page`, a `localId` ending in the module key, a fake `cloudId` and `siteUrl`, `locale`, `timezone`, `environmentType: "DEVELOPMENT"`, `extension: { type: "jira:globalPage" }` and `permissions.scopes` mirroring `manifest.yml`. Keep it in step with the manifest when you rename the module or change scopes.
+`offline-fixtures/context.ts` is a complete `FullContext` for the manifest's `jira:globalPage` module: `accountId` `offline-user-1`, `moduleKey` `you-ranker-global-page`, a `localId` ending in the module key, a fake `cloudId` and `siteUrl`, `locale`, `timezone`, `environmentType: "DEVELOPMENT"`, `extension: { type: "jira:globalPage" }` and `permissions.scopes` mirroring `manifest.yml`. Keep it in step with the manifest when you rename the module or change scopes.
 
-`forge-offline/context.ts` builds each `getContext` answer (and each resolver's context) from a copy of it, with URL overrides: `?ctx.<dot.path>=<value>`, `?accountId=`, `?locale=`, `?timezone=`. A different `?accountId=` is a different user, so with this app it shows a different list.
+`forge-offline/context.ts` builds each `getContext` answer (and each resolver's context) from a copy of it, with URL overrides: `?ctx.<dot.path>=<value>`, `?accountId=`, `?locale=`, `?timezone=`. A different `?accountId=` is a different user.
+
+**Emulating the project page.** The fixture is the global page's context; the URL knobs turn it into the `jira:projectPage` module's, project included (the override creates the missing `extension.project` object):
+
+```
+?ctx.moduleKey=you-ranker-project-page&ctx.extension.type=jira:projectPage&ctx.extension.project.key=YR&ctx.extension.project.id=10000
+```
+
+The page then shows "Project YR" instead of "All projects" (`e2e/shell.spec.ts`).
 
 `forge-offline/theme.ts`: `enableTheming` calls `setGlobalTheme({ colorMode })` with `light`, `dark` or `auto` from `?theme=`, then sessionStorage, then `config.colorMode`, then light, and mirrors it into `context.theme`. `setTheme()` (the toolbar's switch, or `window.__forgeOffline.setTheme`) re-themes the page and any open modal without a reload.
 
@@ -165,7 +174,7 @@ The details are in [How to add a mock route](#how-to-add-a-mock-route).
 
 As in production, a modal is a separate iframe of the same app. `forge-offline/modal.ts` handles `openModal` in the top frame: it renders an overlay (backdrop, a `role="dialog"` box sized from `size`, an optional title bar; Escape and backdrop click per `closeOnEscape` / `closeOnOverlayClick`) containing an iframe of the current URL plus `forgeOfflineFrame=modal&forgeOfflineModalId=<id>`. In that iframe, `forge-offline/frame.ts` installs a proxy host that forwards every op to the parent's host, so `getContext` gets `extension.modal`, events share one bus, and `view.close(payload)` / `view.submit(payload)` run the modal's `onClose` hooks, remove the overlay and call the opener's `onClose(payload)`. In the top frame `close` resolves `false`, so the bridge throws "not closable" like production. `overlay.ts` is the shared overlay root that modals, flags and the toolbar render into. Tests: `forge-offline/__tests__/modal.test.ts`.
 
-The example app doesn't open modals, but the harness supports them, so an app built from this skeleton can.
+You Ranker doesn't open modals yet, but the harness supports them, so an app built from this skeleton can.
 
 ### 3.9 Flags, events, router and the rest
 
@@ -177,24 +186,24 @@ The example app doesn't open modals, but the harness supports them, so an app bu
 
 ### 3.10 Resolvers and the KVS fake
 
-The backend logic is pure: `createTodoResolvers(store)` in `src/todos.ts` takes a `KeyValueStore` (`get`/`set`) and returns the resolver functions, with no `@forge/*` imports. `src/index.ts` wires it to `@forge/kvs` and `@forge/resolver` for production.
+You Ranker has no backend: no Forge functions and no resolvers. Every Jira call goes through `requestJira` from the browser. So `offline-fixtures/resolvers.ts` exports an empty `resolvers` map (`{}`); `OfflineAppConfig` requires the field.
 
-Offline, `offline-fixtures/resolvers.ts` imports the same module (through the `@backend` alias in `static/main/vite.config.ts` and `static/main/tsconfig.json`) and registers every function it returns against `createLocalStorageKvs()`, a `localStorage` store under `forge-offline:kvs:`. `forge-offline/resolvers/invoke.ts` mirrors `@forge/resolver`: the handler gets `{ payload: payload || {}, context }` with the payload JSON-copied and the context built from `config.context` plus `accountId`, `installContext`, `license`, `jobId` and `installation`; results are JSON round-tripped; an unknown function key rejects with `Resolver has no definition for '<key>'.`. `?offlineFailInvoke=<key>` and `setInvokeFailures([...])` make a key reject before the resolver runs.
+The harness still emulates `invoke` and Forge KVS, for an app that has them: an app registers its resolver functions in `offline-fixtures/resolvers.ts`, optionally over `createLocalStorageKvs()`, a `localStorage` store under `forge-offline:kvs:`. `forge-offline/resolvers/invoke.ts` mirrors `@forge/resolver`: the handler gets `{ payload: payload || {}, context }` with the payload JSON-copied and the context built from `config.context` plus `accountId`, `installContext`, `license`, `jobId` and `installation`; results are JSON round-tripped; an unknown function key rejects with `Resolver has no definition for '<key>'.`. `?offlineFailInvoke=<key>` and `setInvokeFailures([...])` make a key reject before the resolver runs.
 
-So offline runs the real backend code, and its validation errors are the real ones. `resetOfflineStorage()` (the toolbar's "Reset storage", or `window.__forgeOffline.resetOfflineStorage()`) clears the namespace.
+With no resolvers, any `invoke` rejects with that "no definition" error, as it would in a real Jira. `resetOfflineStorage()` (the toolbar's "Reset storage", or `window.__forgeOffline.resetOfflineStorage()`) clears the namespace.
 
 ### 3.11 Dev toolbar and test hooks
 
 `toolbar.ts` mounts a small panel in the bottom-right corner of the top frame (not in modal frames, not with `?offlineToolbar=0`), collapsed to an "Offline" button. Expanded, it has the theme switch, a context editor (project id, locale, account id, applied as URL overrides with a reload), "Reset storage", and the last 50 bridge ops, newest first, with failures marked ✕.
 
-The host records every op once it settles (`oplog.ts`, from `host.ts`): op name, a summary such as `GET /rest/api/3/myself` or the `invoke` function key, `ok`, the status and any error. `window.__forgeOffline` exposes `ready`, `ops`, `flags`, `modals`, `navigations`, `metrics`, `setTheme` / `getTheme`, `setFailures`, `setInvokeFailures`, `clearFailures`, `reset` and `resetOfflineStorage`; the harness README describes each. Playwright uses them through the helpers in `e2e/fixtures.ts`. Tests: `forge-offline/__tests__/flags.test.ts`, `toolbar.test.ts`.
+The host records every op once it settles (`oplog.ts`, from `host.ts`): op name, a summary such as `POST /rest/api/3/search/jql` or the `invoke` function key, `ok`, the status and any error. `window.__forgeOffline` exposes `ready`, `ops`, `flags`, `modals`, `navigations`, `metrics`, `setTheme` / `getTheme`, `setFailures`, `setInvokeFailures`, `clearFailures`, `reset` and `resetOfflineStorage`; the harness README describes each. Playwright uses them through the helpers in `e2e/fixtures.ts`. Tests: `forge-offline/__tests__/flags.test.ts`, `toolbar.test.ts`.
 
 ### 3.12 Playwright strategy
 
 - `@playwright/test` at the repo root: `playwright.config.ts`, specs in `e2e/`, Chromium only, trace `retain-on-failure`, an HTML report that doesn't open itself, and on CI one retry and `forbidOnly`.
 - **Server:** the `webServer` runs `npm run build:offline --prefix static/main && npm run preview:offline --prefix static/main`, a production-like offline build served on port 4173. It has its own port because 3000 is the dev and `forge tunnel` port, and locally Playwright reuses a server already on 4173.
-- **Isolation:** every test gets a fresh browser context, so the offline KVS and the theme start empty. Storage is never cleared in `page.addInitScript`, which would run on every navigation and wipe the persistence the tests check.
-- **Readiness:** the app doesn't call `view.emitReadyEvent()`, so tests wait for visible UI (`gotoApp` waits for the "To Do" heading and the first load).
+- **Isolation:** every test gets a fresh browser context, so the offline KVS and the theme start empty. Storage is never cleared in `page.addInitScript`, which would run on every navigation and wipe state a test keeps across a reload.
+- **Readiness:** the app doesn't call `view.emitReadyEvent()`, so tests wait for visible UI (`gotoApp` waits for the "You Ranker" heading).
 - **Errors fail tests:** an auto fixture fails a test on any `pageerror`, `console.error` or `[forge-offline] No mock` warning.
 - **Browser install:** `scripts/install-e2e-browser.sh` installs Playwright's Chromium, and without root also its system libraries and fonts into `~/.cache/forge-offline-e2e` (`FORGE_OFFLINE_E2E_DIR` overrides it), which `playwright.config.ts` picks up.
 
@@ -236,7 +245,7 @@ type OfflineRoute = {
 
 `OfflineRequest` is `{ method, path, params, query, rawQuery, body, headers, context }`:
 
-- `params`: the `:name` captures, e.g. `params.issueIdOrKey === "TODO-1"` (always strings).
+- `params`: the `:name` captures, e.g. `params.issueIdOrKey === "YR-1"` (always strings).
 - `query`: a `URLSearchParams`; use `query.getAll("accountId")` for repeated keys.
 - `rawQuery`: the decoded query string without `?`, for an app that sends a malformed query.
 - `body`: parsed JSON when the content-type contains `json` (malformed JSON answers 400), otherwise the raw string; `null` when there's none.
@@ -264,9 +273,9 @@ A request no route matches answers **404** with `{ errorMessages: ["[forge-offli
 ### Knobs
 
 - `?offlineLatency=300` delays every REST answer by 300 ms. `VITE_OFFLINE_LATENCY_MS=300 npm run dev:offline` sets the default.
-- `?offlineFail=<rule>`, repeatable, answers matching requests with an error before routing. A rule is `[<status>:][<METHOD> ]<path>`: the status defaults to 500 and the method to any; a `path` with `:param` segments is matched like a route, otherwise it's a substring of the pathname. E.g. `?offlineFail=/myself` or `?offlineFail=503:GET%20/rest/api/3/myself`.
-- `?offlineFailInvoke=<functionKey>`, repeatable, makes `invoke(<functionKey>)` reject with `[forge-offline] Injected failure for invoke <functionKey>` before the resolver runs. E.g. `?offlineFailInvoke=addTodo`.
-- At runtime, without a reload: `window.__forgeOffline.setFailures(["503:/myself"])` replaces the REST rules, `setInvokeFailures(["addTodo"])` replaces the failing function keys, and `clearFailures()` empties both. `reset()` keeps failures. In code, the host's `knobs` (`createKnobController()`) does the same.
+- `?offlineFail=<rule>`, repeatable, answers matching requests with an error before routing. A rule is `[<status>:][<METHOD> ]<path>`: the status defaults to 500 and the method to any; a `path` with `:param` segments is matched like a route, otherwise it's a substring of the pathname. E.g. `?offlineFail=/search/jql` or `?offlineFail=503:POST%20/rest/api/3/search/jql`.
+- `?offlineFailInvoke=<functionKey>`, repeatable, makes `invoke(<functionKey>)` reject with `[forge-offline] Injected failure for invoke <functionKey>` before the resolver runs. E.g. `?offlineFailInvoke=<functionKey>`.
+- At runtime, without a reload: `window.__forgeOffline.setFailures(["503:/search/jql"])` replaces the REST rules, `setInvokeFailures(["<functionKey>"])` replaces the failing function keys, and `clearFailures()` empties both. `reset()` keeps failures. In code, the host's `knobs` (`createKnobController()`) does the same.
 
 ### Worked example
 
@@ -277,12 +286,11 @@ Say the UI starts showing other users by account id, with Jira's "Get user" (`GE
 import { offlineError, type OfflineRoute } from "../forge-offline";
 
 const users = [
-  myself,
+  { accountId: "offline-user-1", accountType: "atlassian", displayName: "Offline Olive", active: true },
   { accountId: "offline-user-2", accountType: "atlassian", displayName: "Offline Oscar", active: true },
 ];
 
 export const routes: OfflineRoute[] = [
-  { method: "GET", path: "/rest/api/3/myself", handler: () => myself },
   {
     method: "GET",
     path: "/rest/api/3/user",
@@ -310,7 +318,7 @@ Then:
 
 ## Running and writing e2e tests
 
-The Playwright suite in `e2e/` (design in §3.12) drives the real app, built in offline mode, in headless Chromium. Run it before you push anything that touches the UI or the backend logic.
+The Playwright suite in `e2e/` (design in §3.12) drives the real app, built in offline mode, in headless Chromium. Run it before you push anything that touches the UI.
 
 ### Running
 
@@ -319,7 +327,7 @@ npm ci && npm ci --prefix static/main      # once
 bash scripts/install-e2e-browser.sh        # once per machine; idempotent
 npm run test:e2e                           # headless: builds the offline app, serves it on :4173, runs every spec
 npm run test:e2e:ui                        # Playwright's UI mode, for writing and debugging specs
-npx playwright test e2e/todo-crud.spec.ts  # one file (add --headed or --debug if you have a display)
+npx playwright test e2e/shell.spec.ts     # one file (add --headed or --debug if you have a display)
 ```
 
 - `npm run test:e2e` builds with `vite build --mode offline --outDir build-offline` and serves it with `vite preview` on port 4173 itself. Locally it reuses a server that's already on 4173, so you can keep `npm run build:offline --prefix static/main && npm run preview:offline --prefix static/main` running in another terminal. **Rebuild after changing app code**, because the preview serves the built files.
@@ -335,25 +343,23 @@ npx playwright test e2e/todo-crud.spec.ts  # one file (add --headed or --debug i
 ### Writing a test
 
 - **Import `test` and `expect` from `./fixtures`, not from `@playwright/test`.** The shared auto fixture fails the test on any `pageerror`, any `console.error` (every frame) and any `[forge-offline] No mock` warning. For a test that provokes an error on purpose, allow just that error: `test.use({ allowedErrors: [/Expected failure for this test/] })`. The patterns match the collected `pageerror: …` / `console.error: …` / `unmocked route: …` strings. A "No mock" failure means the app calls an endpoint the router doesn't know: add a route (see [How to add a mock route](#how-to-add-a-mock-route)) instead of allowing the warning.
-- **Start with `gotoApp(page, query?)`.** It opens `/` plus the query and waits for the "To Do" heading and the first `getTodos` to settle. After a `page.reload()`, call `waitForApp(page)`. Don't wait on `window.__forgeOffline.ready`, which stays `false`.
+- **Start with `gotoApp(page, query?)`.** It opens `/` plus the query and waits for the "You Ranker" heading. After a `page.reload()`, call `waitForApp(page)`. Don't wait on `window.__forgeOffline.ready`, which stays `false`.
 - **Helpers** in `e2e/fixtures.ts`:
-  - `addTodo(page, title)`: types into "New to do", presses Enter and waits for the item.
-  - `todoItem(page, title)`, `todoItems(page)`: the list items (found by their checkboxes).
-  - `offlineOps(page)`: a copy of the last 50 bridge ops (`{ op, summary, ok, status, error, … }`, e.g. `invoke` `addTodo`).
+  - `offlineOps(page)`: a copy of the last 50 bridge ops (`{ op, summary, ok, status, error, … }`, e.g. `fetchProduct` `POST /rest/api/3/search/jql`).
   - `offlineFlags(page)`: every flag shown.
-  - `setInvokeFailures(page, keys)`, `clearFailures(page)`: inject and clear resolver failures at runtime.
+  - `clearFailures(page)`: drop every injected REST and invoke failure at runtime.
   - `resetOfflineStorage(page)`: wipe the offline KVS; reload afterwards.
-- **Selectors:** prefer roles and accessible names (`getByRole("textbox", { name: "New to do" })`, `getByRole("checkbox", { name: title, exact: true })`). Add a `data-testid` only when there's no accessible handle.
-- **Isolation:** every test has a fresh browser context, so storage starts empty. Don't clear storage in `page.addInitScript`, because it would also run on reloads. To reset mid-test, use `resetOfflineStorage(page)` and reload. The offline KVS lives in the context's localStorage, so it survives `page.reload()`, which is how persistence is tested.
+- **Selectors:** prefer roles and accessible names (`getByRole("heading", { name: "You Ranker", exact: true })`, `getByRole("button", { name: "Try again" })`). Add a `data-testid` only when there's no accessible handle.
+- **Isolation:** every test has a fresh browser context, so storage starts empty. Don't clear storage in `page.addInitScript`, because it would also run on reloads. To reset mid-test, use `resetOfflineStorage(page)` and reload. The offline KVS lives in the context's localStorage, so it survives `page.reload()`.
 - **URL knobs** (read when the host starts, so put them on the URL you pass to `gotoApp`):
   - `?theme=dark|light|auto`
-  - `?accountId=<id>` (another user, so another list), `?locale=`, `?timezone=`, `?ctx.<path>=`
-  - `?offlineFailInvoke=<functionKey>` (repeatable; e.g. `?offlineFailInvoke=getTodos` makes the first load fail)
-  - `?offlineFail=[<status>:][<METHOD> ]<path>` (repeatable; e.g. `?offlineFail=/myself`)
+  - `?accountId=<id>` (another user), `?locale=`, `?timezone=`, `?ctx.<path>=`
+  - `?offlineFailInvoke=<functionKey>` (repeatable)
+  - `?offlineFail=[<status>:][<METHOD> ]<path>` (repeatable; e.g. `?offlineFail=503:POST%20/rest/api/3/search/jql`, which `e2e/error-path.spec.ts` uses)
   - `?offlineLatency=<ms>`
   - `?offlineToolbar=0`
 
   The toolbar itself is `[data-forge-offline="toolbar-toggle"]`, with a "Theme" select inside.
-- **Runtime failures:** `await setInvokeFailures(page, ["addTodo"])` makes the next `addTodo` reject without a reload, so what the user typed survives; `await clearFailures(page)` drops it again (`e2e/error-path.spec.ts` does exactly this). REST failures can be set the same way with `window.__forgeOffline.setFailures([...])` in `page.evaluate`.
+- **Runtime failures:** `window.__forgeOffline.setFailures(["503:POST /rest/api/3/search/jql"])` in `page.evaluate` makes matching REST calls fail without a reload, so app state survives; `await clearFailures(page)` drops them again.
 - **Known defects are documented with `test.fail()`, not skipped.** Playwright counts such a test as passing while it fails, and reports "unexpectedly passed" once the fix lands, which is the cue to remove the `test.fail()`.
 - Before pushing, run `npm run test:e2e` at least twice. Also run `npm run lint && npm run typecheck`: `e2e/` has its own `tsconfig.json`, and the root `typecheck` script includes it.

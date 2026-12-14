@@ -19,6 +19,13 @@ const forgeOfflineBridgeTypesOnly = {
 const forgeOfflineEscapeMessage =
   "forge-offline must not import app code (see static/main/src/forge-offline/README.md).";
 
+// ranking/ is the pure engine; see the fence below.
+const rankingPureMessage =
+  "ranking/ is the pure ranking engine: no React, Atlaskit, Forge or Jira imports; ranker/ passes the data in.";
+// jira/ and storage/ get the bridge through a ForgeClient parameter.
+const bridgeTypesOnlyMessage =
+  "jira/ and storage/ may only import @forge/bridge types; take RequestJira (or a ForgeClient) as a parameter instead.";
+
 export default tseslint.config(
   {
     ignores: [
@@ -34,10 +41,9 @@ export default tseslint.config(
   // Not the type-checked variants: they are slow and need the project service.
   ...tseslint.configs.recommended,
   {
-    // Forge backend, root tooling configs (vitest.config.ts etc.) and the
+    // Root tooling configs (vitest.config.ts etc.), scripts and the
     // Playwright specs (e2e/), which run in Node.
     files: [
-      "src/**/*.ts",
       "*.{js,ts,mjs}",
       "static/main/scripts/**/*.mjs",
       "scripts/**/*.mjs",
@@ -128,19 +134,49 @@ export default tseslint.config(
     },
   },
   {
-    // Offline mode bundles src/todos.ts into the browser, and Vite would
-    // resolve @forge/* from the root node_modules, so keep it Forge-free.
-    files: ["src/todos.ts"],
+    // ranking/ is the pure ranking engine (epic §1): no React, no Atlaskit, no
+    // Forge and no Jira access, so it can be unit-tested in plain Node.
+    files: ["static/main/src/ranking/**/*.{ts,tsx}"],
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
         {
+          paths: [
+            { name: "react", message: rankingPureMessage },
+            { name: "react-dom", message: rankingPureMessage },
+            { name: "@forge/bridge", message: rankingPureMessage },
+          ],
           patterns: [
             {
-              group: ["@forge/*"],
-              message:
-                "src/todos.ts is imported by the offline browser bundle; inject Forge services from src/index.ts instead.",
+              group: ["@forge/*", "@atlaskit/*", "react/*", "react-dom/*"],
+              message: rankingPureMessage,
             },
+            {
+              regex: "^(\\.\\./)+(forge|forge-offline|jira)(/|$)",
+              message: rankingPureMessage,
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // jira/ and storage/ take a ForgeClient (or its requestJira) as a
+    // parameter, so they may name @forge/bridge types but never import it.
+    files: ["static/main/src/{jira,storage}/**/*.{ts,tsx}"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@forge/bridge",
+              allowTypeImports: true,
+              message: bridgeTypesOnlyMessage,
+            },
+          ],
+          patterns: [
+            { group: ["@forge/bridge/*"], message: bridgeTypesOnlyMessage },
           ],
         },
       ],

@@ -1,4 +1,4 @@
-# forge-app-scaffold: files that should never be committed.
+# you-ranker: files that should never be committed.
 # Two npm projects live here (the root and static/main), so most patterns are
 # unanchored and apply to both.
 

@@ -20,7 +20,7 @@ function RenderView() {
     };
   }, [forgeView]);
 
-  return forgeContext ? <App /> : null;
+  return forgeContext ? <App context={forgeContext} /> : null;
 }
 
 export default RenderView;
