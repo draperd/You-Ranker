@@ -282,6 +282,34 @@ describe("CRUD", () => {
     expect((await store.list()).map((p) => p.id)).toEqual(["id2"]);
   });
 
+  it("renames atomically, keeping a concurrently saved JQL", async () => {
+    const { store } = await emptySetup();
+    await store.save({ name: "Mine", jql: "old" });
+    // No await in between: the rename must not write back a stale JQL.
+    const [renamed] = await Promise.all([
+      store.rename("id1", "Renamed"),
+      store.save({ id: "id1", name: "Renamed", jql: "new" }),
+    ]);
+    expect(renamed.name).toBe("Renamed");
+    expect(await store.get("id1")).toMatchObject({
+      name: "Renamed",
+      jql: "new",
+    });
+  });
+
+  it("rejects invalid renames", async () => {
+    const { store } = await emptySetup();
+    await store.save({ name: "A", jql: "x" });
+    await store.save({ name: "B", jql: "y" });
+    await expectPresetError(store.rename("id1", "  "), "empty-name");
+    await expectPresetError(
+      store.rename("id1", "x".repeat(MAX_PRESET_NAME_LENGTH + 1)),
+      "too-long"
+    );
+    await expectPresetError(store.rename("id1", "b"), "duplicate-name");
+    expect((await store.list()).map((p) => p.name)).toEqual(["A", "B"]);
+  });
+
   it("returns copies", async () => {
     const { store } = await emptySetup();
     const added = await store.save({ name: "A", jql: "x" });

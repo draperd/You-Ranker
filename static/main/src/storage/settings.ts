@@ -1,8 +1,11 @@
 // The ranker's settings, kept in the user document. Stored values are
 // normalised field by field on every read and write, so one bad field falls
 // back to its default without resetting the others. The defaults come from
-// the caller (the ranking engine's), so changing them reaches users who never
-// saved that field.
+// the caller (the ranking engine's) and apply while nothing is stored, or
+// where a stored field is missing or invalid. A save persists the full
+// normalised object, so every field is then pinned to the value it had at
+// that moment and later changes to the defaults no longer reach that user;
+// `reset()` forgets the stored settings and returns to the defaults.
 import type { UserDocumentStore } from "./userDocument";
 
 /** How To Do issues are ordered; the names match the ranking engine's. */
@@ -43,7 +46,7 @@ export type SettingsStoreOptions = {
 
 export type SettingsStore = {
   get(): Promise<RankerSettings>;
-  /** Merges `partial` into the stored settings; returns the result. */
+  /** Merges `partial` into the settings and persists ALL fields; returns them. */
   save(partial: Partial<RankerSettings>): Promise<RankerSettings>;
   /** Forgets every stored setting, so the defaults apply again. */
   reset(): Promise<RankerSettings>;

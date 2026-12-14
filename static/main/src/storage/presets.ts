@@ -309,6 +309,25 @@ export function createPresetStore({
     return documents.update(mutate);
   }
 
+  /** Throws `duplicate-name` if another preset has this name (any case). */
+  function throwIfNameTaken(
+    draft: UserDocument,
+    name: string,
+    selfId: string | undefined
+  ): void {
+    const lower = name.toLowerCase();
+    if (
+      draft.presets.some(
+        (p) => p.id !== selfId && p.name.toLowerCase() === lower
+      )
+    ) {
+      throw new PresetError(
+        "duplicate-name",
+        `A preset named "${name}" already exists.`
+      );
+    }
+  }
+
   async function save({ id, name, jql }: PresetInput): Promise<Preset> {
     const trimmedName = name.trim();
     const trimmedJql = jql.trim();
@@ -319,15 +338,7 @@ export function createPresetStore({
       const existing =
         id === undefined ? undefined : draft.presets.find((p) => p.id === id);
       if (id !== undefined && existing === undefined) throw notFound(id);
-      const lower = trimmedName.toLowerCase();
-      if (
-        draft.presets.some((p) => p.id !== id && p.name.toLowerCase() === lower)
-      ) {
-        throw new PresetError(
-          "duplicate-name",
-          `A preset named "${trimmedName}" already exists.`
-        );
-      }
+      throwIfNameTaken(draft, trimmedName, id);
       const at = timestamp();
       if (existing !== undefined) {
         existing.name = trimmedName;
@@ -364,9 +375,24 @@ export function createPresetStore({
     },
     save,
     async rename(id, name) {
-      const existing = (await read()).presets.find((p) => p.id === id);
-      if (existing === undefined) throw notFound(id);
-      return save({ id, name, jql: existing.jql });
+      const trimmedName = name.trim();
+      const [problem] = fieldProblems(trimmedName, "x").filter(
+        (p) => p.field === "name"
+      );
+      if (problem) throw new PresetError(problem.code, messageFor(problem));
+      let saved: Preset | undefined;
+      // Everything happens inside the serialised update, so the JQL written
+      // back is the draft's current one, never a stale read.
+      await update((draft) => {
+        const existing = draft.presets.find((p) => p.id === id);
+        if (existing === undefined) throw notFound(id);
+        throwIfNameTaken(draft, trimmedName, id);
+        existing.name = trimmedName;
+        existing.updatedAt = timestamp();
+        saved = copy(existing);
+      });
+      // update() resolved, so mutate ran to the end and set it.
+      return saved as Preset;
     },
     async delete(id) {
       await update((draft) => {
