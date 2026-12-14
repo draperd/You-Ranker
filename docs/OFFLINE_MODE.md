@@ -12,6 +12,7 @@ Section numbers are cited from source comments (e.g. "docs/OFFLINE_MODE.md §3.2
 - [2. Bridge coverage](#2-bridge-coverage)
 - [3. Design](#3-design)
 - [How to add a mock route](#how-to-add-a-mock-route)
+- [Offline mock Jira](#offline-mock-jira)
 - [Running and writing e2e tests](#running-and-writing-e2e-tests)
 
 ---
@@ -111,7 +112,9 @@ static/main/src/
   offline-fixtures/           # this app's offline configuration
     index.ts                  # { context, routes, resolvers } satisfies OfflineAppConfig
     context.ts                # the FullContext getContext returns
-    routes.ts                 # mock Jira REST routes
+    routes.ts                 # mock Jira REST routes: createMockJiraRoutes()
+    jira/                     # the stateful mock Jira ("Offline mock Jira")
+      dataset.ts  state.ts  jql.ts  routes.ts
     resolvers.ts              # offline resolvers: the real src/userDocuments.ts on createLocalStorageKvs()
     __tests__/
 ```
@@ -313,6 +316,117 @@ Then:
 1. Cover it in `static/main/src/offline-fixtures/__tests__/offline-fixtures.test.ts`, which drives the host's `fetchProduct` the way the bridge does.
 2. If the endpoint needs a scope the app doesn't have yet, add it to `permissions.scopes` in `manifest.yml` and in `offline-fixtures/context.ts`.
 3. Keep fixture strings that would give away offline code out of the production build: if you add a distinctive one, consider adding it to the markers in `static/main/scripts/check-bundle.mjs`.
+
+---
+
+## Offline mock Jira
+
+`static/main/src/offline-fixtures/routes.ts` serves a small, stateful Jira: `createMockJiraRoutes()` from `offline-fixtures/jira/`. It's what the app's Jira client (`static/main/src/jira/`) talks to offline, in `npm run dev:offline`, in the e2e tests and in `offline-fixtures/__tests__/mock-jira.test.ts`, which drives it through the real bridge with `createJiraApi`.
+
+| File | What it is |
+| --- | --- |
+| `dataset.ts` | The fixed data: `buildDataset()`, `INITIAL_RANK`, `SCENARIOS`. Deterministic, with fixed dates. |
+| `state.ts` | The rank order, persisted in `localStorage`: `createMockJiraState()`, `MOCK_JIRA_STORAGE_KEY`. |
+| `jql.ts` | The JQL subset: `parseJql()` returns a predicate or throws a `JqlError`. |
+| `routes.ts` | The endpoints and the knobs: `createMockJiraRoutes({ storage?, search?, pageSize? })`. |
+
+### Dataset
+
+- Projects **YR** (id 10000) and **OPS** (10001). Sprint 1 "YR Sprint 1" is active, sprint 2 is future.
+- Statuses: To Do and Selected (category `new`), In Progress and In Review (`indeterminate`), Done and Closed (`done`). Priorities Highest, High, Medium, Low, Lowest (ids 1-5, in that order). Link types Blocks (`blocks` / `is blocked by`) and Relates.
+- 40 issues (YR-1..YR-28, OPS-1..OPS-12; ids are numeric strings: YR-n is 10100+n, OPS-n is 10200+n): 19 in sprint 1, 9 in sprint 2, 12 in no sprint. Every issue has every field the client asks for; each link appears on both issues (`outwardIssue` on the blocker, `inwardIssue` on the blocked one).
+- The initial rank order, `INITIAL_RANK`, is deliberately jumbled (blocked issues often rank above their blockers).
+
+`SCENARIOS` names the issues for each shape the ranker must handle:
+
+| Key | Issues | What it is |
+| --- | --- | --- |
+| `todoChain` | YR-1 → YR-2 → YR-3 | A Blocks chain inside To Do. |
+| `cycle` | YR-4 ⇄ YR-5 | A 2-issue Blocks cycle. |
+| `inversion` | YR-6 blocks YR-8 | An In Progress issue blocked by a To Do one. |
+| `doneWithOpenBlocker` | YR-11 blocks YR-10 | A Done issue whose blocker is still In Progress. |
+| `externalBlocker` | OPS-1 blocks YR-12 | A blocker in no sprint, blocking a sprint-1 issue. |
+| `subtask` | YR-14, parent YR-13 | A sub-task and its parent. |
+| `relates` | YR-7 relates to YR-9 | A Relates link, which constrains nothing. |
+| `changelogFallback` | YR-15, YR-16, YR-17 | `statuscategorychangedate` is null; their status changelogs include moves within a category (In Progress ↔ In Review, To Do → Selected, Done → Closed). |
+| `activeSprintKeys` | 19 issues | `sprint in openSprints()`, in `INITIAL_RANK` order. |
+
+### JQL subset
+
+Keywords and field names are case-insensitive; values are bare or quoted (`'...'` or `"..."`, with backslash escapes). `OR` binds looser than `AND`, which binds looser than `NOT` and parentheses.
+
+- `project = YR`, `!=`, `in (YR, OPS)`, `not in (...)`: by key, id or name.
+- `sprint in openSprints()` (also `futureSprints()`, `closedSprints()`, `not in`), `sprint = 2` (id or name), `!=`, `in (...)`, `sprint is EMPTY`, `sprint is not EMPTY`. As in Jira, `!=` and `not in` never match an issue in no sprint.
+- `statusCategory = "In Progress"` / `!=` / `in` / `not in`: by name (To Do, In Progress, Done) or key (`new`, `indeterminate`, `done`).
+- `issuetype = Sub-task` (or `Subtask`, or `type`) / `!=` / `in` / `not in`.
+- `key in (YR-7, YR-9)`, `key = ...`: keys or ids.
+- An optional trailing `ORDER BY Rank ASC` (or `ORDER BY rank`). An empty query matches every issue.
+
+Anything else answers **400** `{ errorMessages: [message], errors: {} }`, with Jira's wording where there is one: `Field 'foo' does not exist or you do not have permission to view it.`, `The value 'X' does not exist for the field 'project'.`, `The operator '~' is not supported by the 'project' field.`, `Error in the JQL Query: Expecting ... (line 1, character N)` for syntax errors, and `The offline mock Jira only supports ORDER BY Rank ASC...` for any other ORDER BY. The client always replaces the user's ORDER BY with `ORDER BY Rank ASC`, so that last one only shows up in raw calls.
+
+### Endpoints
+
+| Endpoint | Behaviour |
+| --- | --- |
+| `POST /rest/api/3/search/jql` | Body `{ jql, fields?, maxResults?, nextPageToken? }`. The matches in rank order, `{ issues: [{ id, key, fields }], nextPageToken?, isLast }`. Page size `min(maxResults ?? 50, 100)`, unless the `pageSize` option or `?offlineSearchPageSize=` overrides it. `fields` picks the fields returned: none gives id and key only, `*all` / `*navigable` give every field, unknown ids are left out. A missing `jql` or an invalid `nextPageToken` is a 400. |
+| `GET /rest/api/3/status` | The six statuses. |
+| `GET /rest/api/3/priority/search` | The priorities, agile-paged (default and cap 50). |
+| `GET /rest/api/3/priority` | The priorities, as a plain array. |
+| `GET /rest/api/3/issueLinkType` | `{ issueLinkTypes }`. |
+| `POST /rest/api/3/changelog/bulkfetch` | Body `{ issueIdsOrKeys (1-1000), fieldIds?, maxResults?, nextPageToken? }`. `{ issueChangeLogs: [{ issueId, changeHistories }], nextPageToken? }`, keyed by numeric issue id; items are filtered by `fieldIds`, and issues with no (matching) history or unknown ids/keys are left out. |
+| `PUT /rest/agile/1.0/issue/rank` | Body `{ issues (1-50 keys or ids), rankAfterIssue \| rankBeforeIssue }`. Jira's semantics: the issues are taken out and put back as one block, in the given order (repeats dropped), right after `rankAfterIssue` or right before `rankBeforeIssue`. Answers 204. Both anchors or neither, an unknown issue or anchor, or the anchor among the issues is a 400. |
+
+Any other request gets the harness's 404 and `No mock for ...` warning (see [Unknown routes](#unknown-routes)).
+
+### Mock Jira knobs
+
+Read from the page URL on every request, so you can change them in the address bar:
+
+- `?offlineSearchPageSize=7`: search pages of 7 issues, to exercise the client's paging.
+- `?offlineRankConflictOnce=1`: the first rank call (per page load) answers **409** `Rank conflict, please retry` and changes nothing; the client retries.
+- `?offlineRankFail=YR-7,YR-9`: a rank call that includes any listed key answers **207** with one entry per issue, `status: 400` and `errors: ["Injected rank failure"]` for the listed ones; only the others move (as one block, at the anchor).
+- The harness's own knobs work too (see [Knobs](#knobs)), e.g. `?offlineFail=503:PUT%20/rest/agile/1.0/issue/rank` or `?offlineLatency=300`.
+
+### Persistence and reset
+
+The rank order is stored in `localStorage` as `{ version: 1, order }` under `forge-offline:kvs:you-ranker:mock-jira` (`MOCK_JIRA_STORAGE_KEY`), so it survives a reload. It's read on every request; anything missing, unparsable or not matching the dataset falls back to `INITIAL_RANK`. The toolbar's **Reset storage**, `window.__forgeOffline.reset()` and `resetOfflineStorage()` clear it, back to `INITIAL_RANK`, without a reload. Where `localStorage` is unavailable (a sandboxed frame), the order lives in memory.
+
+### Trying it from the console
+
+Run `npm run dev:offline`, open the page, and in the browser console:
+
+```js
+// Statuses (shows up in the toolbar's op log as GET /rest/api/3/status).
+await window.__bridge.callBridge("fetchProduct", {
+  product: "jira",
+  restPath: "/rest/api/3/status",
+  fetchRequestInit: { headers: [] },
+});
+
+// The active sprint, in rank order.
+await window.__bridge.callBridge("fetchProduct", {
+  product: "jira",
+  restPath: "/rest/api/3/search/jql",
+  fetchRequestInit: {
+    method: "POST",
+    headers: [["Content-Type", "application/json"]],
+    body: JSON.stringify({ jql: "sprint in openSprints()", fields: ["summary"] }),
+  },
+});
+
+// Move YR-7 to the very top, before YR-9 (answers status 204); search again to see it.
+await window.__bridge.callBridge("fetchProduct", {
+  product: "jira",
+  restPath: "/rest/agile/1.0/issue/rank",
+  fetchRequestInit: {
+    method: "PUT",
+    headers: [["Content-Type", "application/json"]],
+    body: JSON.stringify({ issues: ["YR-7"], rankBeforeIssue: "YR-9" }),
+  },
+});
+```
+
+Each call returns the host's raw answer (`{ status, headers, body }`, with `body` a JSON string). `window.__forgeOffline.reset()` puts the order back.
 
 ---
 
