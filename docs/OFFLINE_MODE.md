@@ -359,6 +359,7 @@ Keywords and field names are case-insensitive; values are bare or quoted (`'...'
 - `sprint in openSprints()` (also `futureSprints()`, `closedSprints()`, `not in`), `sprint = 2` (id or name), `!=`, `in (...)`, `sprint is EMPTY`, `sprint is not EMPTY`. As in Jira, `!=` and `not in` never match an issue in no sprint.
 - `statusCategory = "In Progress"` / `!=` / `in` / `not in`: by name (To Do, In Progress, Done) or key (`new`, `indeterminate`, `done`).
 - `issuetype = Sub-task` (or `Subtask`, or `type`) / `!=` / `in` / `not in`.
+- `issuetype in subTaskIssueTypes()` / `not in` (the sub-task types), and `standardIssueTypes()` (every other type), as the default presets use. Other functions answer `Unable to find JQL function 'name()' for the field 'issuetype'.`
 - `key in (YR-7, YR-9)`, `key = ...`: keys or ids.
 - An optional trailing `ORDER BY Rank ASC` (or `ORDER BY rank`). An empty query matches every issue.
 
