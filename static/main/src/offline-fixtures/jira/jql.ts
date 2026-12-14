@@ -405,6 +405,9 @@ function compileClause(
       );
     case "issuetype":
     case "type":
+      if (value.kind === "function") {
+        return compileIssueTypeFunction(dataset, operator, value.name);
+      }
       return compileSetClause(
         "issuetype",
         operator,
@@ -439,6 +442,37 @@ function compileClause(
         `Field '${fieldText}' does not exist or you do not have permission to view it.`
       );
   }
+}
+
+/**
+ * `issuetype in subTaskIssueTypes()` / `standardIssueTypes()`, and `not in`.
+ * Other functions, or another operator, fail with Jira's messages.
+ */
+function compileIssueTypeFunction(
+  dataset: MockDataset,
+  operator: Operator,
+  name: string
+): JqlPredicate {
+  const fn = name.toLowerCase();
+  if (fn !== "subtaskissuetypes" && fn !== "standardissuetypes") {
+    throw new JqlError(
+      `Unable to find JQL function '${name}()' for the field 'issuetype'.`
+    );
+  }
+  if (operator !== "in" && operator !== "not in") {
+    throw new JqlError(
+      `The operator '${operator}' is not supported by the function '${name}()' for the field 'issuetype'.`
+    );
+  }
+  const subtask = fn === "subtaskissuetypes";
+  const ids = new Set(
+    dataset.issueTypes
+      .filter((type) => type.subtask === subtask)
+      .map((type) => type.id)
+  );
+  return operator === "in"
+    ? (issue) => ids.has(issue.fields.issuetype.id)
+    : (issue) => !ids.has(issue.fields.issuetype.id);
 }
 
 function compileSprintClause(

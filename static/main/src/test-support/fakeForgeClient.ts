@@ -8,6 +8,16 @@ export type FakeForgeClientOptions = {
    * defaults to the global page, `{ type: "jira:globalPage" }`.
    */
   extension?: Record<string, unknown>;
+  /**
+   * Answers `requestJira`; defaults to a 404 for every path. `path` is the
+   * route string the app passed, query included.
+   */
+  requestJira?: (
+    path: string,
+    init?: RequestInit
+  ) => Response | Promise<Response>;
+  /** What getUserDocument answers until putUserDocument stores something. */
+  userDocument?: unknown;
 };
 
 export type FakeForgeClient = {
@@ -17,15 +27,17 @@ export type FakeForgeClient = {
 };
 
 /**
- * A ForgeClient for UI tests: `requestJira` answers 404 for every path (no
- * Jira mocks yet), `invoke` serves the app's resolver (getUserDocument and
+ * A ForgeClient for UI tests: `requestJira` answers 404 for every path
+ * unless `options.requestJira` routes it, `invoke` serves the app's resolver (getUserDocument and
  * putUserDocument, from memory) and rejects any other key, and the view is
  * stubbed. Everything else is a vi.fn().
  */
 export function createFakeForgeClient({
   extension = { type: "jira:globalPage" },
+  requestJira: routeJira,
+  userDocument: initialDocument,
 }: FakeForgeClientOptions = {}): FakeForgeClient {
-  let userDocument: unknown;
+  let userDocument: unknown = structuredClone(initialDocument);
   const invoke = vi.fn(async (functionKey: string, payload?: unknown) => {
     if (functionKey === "getUserDocument") {
       return { document: userDocument ?? null };
@@ -39,12 +51,13 @@ export function createFakeForgeClient({
     throw new Error(`No resolver for ${functionKey}`);
   });
 
-  const requestJira = vi.fn(
-    async () =>
-      new Response(JSON.stringify({ errorMessages: ["Not found"] }), {
-        status: 404,
-        headers: { "Content-Type": "application/json" },
-      })
+  const requestJira = vi.fn(async (path: string, init?: RequestInit) =>
+    routeJira
+      ? routeJira(path, init)
+      : new Response(JSON.stringify({ errorMessages: ["Not found"] }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" },
+        })
   );
 
   const context = {

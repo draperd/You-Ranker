@@ -140,6 +140,37 @@ describe("parseJql", () => {
     ]);
   });
 
+  it("filters by subTaskIssueTypes() and standardIssueTypes()", () => {
+    expect(keys("issuetype in subTaskIssueTypes()")).toEqual([
+      SCENARIOS.subtask.key,
+    ]);
+    expect(keys("type not in subtaskissuetypes()")).toHaveLength(39);
+    expect(keys("issuetype in standardIssueTypes()")).toEqual(
+      keys("issuetype not in subTaskIssueTypes()")
+    );
+    expect(keys("issuetype not in standardIssueTypes()")).toEqual([
+      SCENARIOS.subtask.key,
+    ]);
+    // The default presets' query.
+    const sprintKeys = keys(
+      "sprint in openSprints() AND issuetype not in subTaskIssueTypes()"
+    );
+    expect(sprintKeys).not.toContain(SCENARIOS.subtask.key);
+    expect(sprintKeys).toHaveLength(keys("sprint in openSprints()").length - 1);
+  });
+
+  it("rejects other issue type functions and operators", () => {
+    expect(errorOf("issuetype in linkedIssues()")).toBe(
+      "Unable to find JQL function 'linkedIssues()' for the field 'issuetype'."
+    );
+    expect(errorOf("issuetype = subTaskIssueTypes()")).toBe(
+      "The operator '=' is not supported by the function 'subTaskIssueTypes()' for the field 'issuetype'."
+    );
+    expect(errorOf("project in subTaskIssueTypes()")).toBe(
+      "Unable to find JQL function 'subTaskIssueTypes()' for the field 'project'."
+    );
+  });
+
   it("binds AND tighter than OR, and honours parentheses", () => {
     const loose = keys("project = OPS AND sprint = 2 OR key = YR-1");
     expect(loose).toEqual(["YR-1", "OPS-4", "OPS-5", "OPS-6"]);
