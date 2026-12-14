@@ -1,0 +1,33 @@
+# forge-app-scaffold: files that should never be committed.
+# Two npm projects live here (the root and static/main), so most patterns are
+# unanchored and apply to both.
+
+# Dependencies
+node_modules/
+
+# Build output. static/main/build is what manifest.yml `resources[].path`
+# serves (built by `npm run build --prefix static/main`, or `forge deploy` after
+# it); build-offline is the offline-mode build that the e2e tests serve.
+static/main/build/
+static/main/build-offline/
+
+# Test output: Vitest coverage, Playwright reports, traces and cache
+coverage/
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Local env overrides. Keep this narrow: static/main/.env.offline is tracked
+# and offline mode needs it, so don't widen this to `.env*`.
+.env*.local
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

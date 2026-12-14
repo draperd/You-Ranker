@@ -1,0 +1,5 @@
+{
+  "setup": "npm ci && npm ci --prefix static/main && bash scripts/install-e2e-browser.sh",
+  "command": "npm run lint && npm run format:check && npm run check:docs && npm run typecheck && npm test && npm run check:bundle && npm run test:e2e",
+  "timeoutMinutes": 15
+}

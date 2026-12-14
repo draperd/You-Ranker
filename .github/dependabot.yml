@@ -1,0 +1,43 @@
+# Weekly dependency updates for both npm projects (the Forge resolver at the
+# root and the Custom UI in static/main) and for the GitHub Actions in CI.
+# Every PR runs the same checks as .fozzie/test.json in node.js.yml.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories:
+      - "/"
+      - "/static/main"
+    schedule:
+      interval: weekly
+    groups:
+      atlaskit:
+        patterns:
+          - "@atlaskit/*"
+      forge:
+        patterns:
+          - "@forge/*"
+      test-tooling:
+        patterns:
+          - "vitest"
+          - "@vitest/*"
+          - "@playwright/test"
+          - "@testing-library/*"
+          - "jsdom"
+    ignore:
+      # The skeleton stays on React 18, not 19 (epic decision), for Atlaskit
+      # compatibility. Minor and patch updates still come.
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-is"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react-dom"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly

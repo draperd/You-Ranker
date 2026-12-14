@@ -1,0 +1,88 @@
+# This workflow does a clean installation of node dependencies, caches/restores them,
+# then lints, typechecks, tests and builds the app, and runs the Playwright e2e
+# tests against the offline build. It needs no secrets.
+# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-nodejs
+
+name: Node.js CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node-version: [24.x]
+        # See supported Node.js release schedule at https://nodejs.org/en/about/releases/
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: "npm"
+          cache-dependency-path: |
+            package-lock.json
+            static/main/package-lock.json
+      - name: Install root dependencies
+        run: npm ci
+      - name: Install frontend dependencies
+        run: npm ci --prefix static/main
+      - name: Lint
+        run: npm run lint
+      - name: Check formatting
+        run: npm run format:check
+      - name: Check docs
+        run: npm run check:docs
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Run Tests
+        run: npm test
+      - name: Build Frontend
+        run: npm run build --prefix static/main
+      - name: Check bundle has no offline mocks
+        run: node static/main/scripts/check-bundle.mjs
+
+  # Playwright regression tests against the offline build (docs/OFFLINE_MODE.md,
+  # "Running and writing e2e tests"). Needs no secrets: the app talks to the
+  # in-page fake Forge host, not Jira.
+  e2e:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node-version: [24.x]
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: "npm"
+          cache-dependency-path: |
+            package-lock.json
+            static/main/package-lock.json
+      - name: Install root dependencies
+        run: npm ci
+      - name: Install frontend dependencies
+        run: npm ci --prefix static/main
+      - name: Install Chromium and its system dependencies
+        run: npx playwright install --with-deps chromium
+      - name: Run e2e tests
+        run: npm run test:e2e
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14

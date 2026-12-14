@@ -1,0 +1,31 @@
+modules:
+  jira:globalPage:
+    - key: todo-global-page
+      resource: main
+      resolver:
+        function: resolver
+      title: To Do
+      layout: basic
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: main
+    path: static/main/build
+    tunnel:
+      port: 3000
+
+permissions:
+  scopes:
+    - storage:app
+    - read:jira-user
+
+  content:
+    styles:
+      - unsafe-inline
+
+app:
+  # placeholder: run `forge register` to replace
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  runtime:
+    name: nodejs24.x
