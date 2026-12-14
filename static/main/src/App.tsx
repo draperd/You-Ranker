@@ -5,6 +5,7 @@ import { Box, Inline, Stack, Text } from "@atlaskit/primitives";
 import SectionMessage from "@atlaskit/section-message";
 import { LoadError } from "./components/LoadError";
 import { PreviewSummary } from "./components/PreviewSummary";
+import { SettingsPanel } from "./components/SettingsPanel";
 import type { FullContext } from "./forge";
 import {
   useAppStorage,
@@ -67,8 +68,8 @@ function RunResult({ state }: { state: RankerState }) {
 }
 
 // The You Ranker page: run the selected preset and preview the new order.
-// Y06b replaces the preset/run header with the PresetBar; Y06c adds the
-// order diff and the warnings.
+// The PresetBar (Y06b2) replaces the preset/Run row; Y06c adds the order
+// diff and the warnings. Run uses the settings as last saved in the panel.
 function App({ context }: AppProps) {
   const storage = useAppStorage(context);
   const jira = useJiraApi();
@@ -143,6 +144,20 @@ function App({ context }: AppProps) {
               Run
             </Button>
           </Inline>
+        )}
+        {ready === null ? null : (
+          <SettingsPanel
+            store={storage.settings}
+            settings={ready.settings}
+            onChange={(settings) =>
+              setSetup((s) => (s.status === "ready" ? { ...s, settings } : s))
+            }
+            loadLinkTypes={() => jira.getIssueLinkTypes()}
+            onClearCaches={() => {
+              storage.statusCategories.clear();
+              storage.categoryEntries.clear();
+            }}
+          />
         )}
         <RunResult state={state} />
       </Stack>

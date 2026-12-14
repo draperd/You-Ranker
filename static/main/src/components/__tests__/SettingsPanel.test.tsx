@@ -1,0 +1,382 @@
+import { useState } from "react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import type { IssueLinkType } from "../../jira";
+import { DEFAULT_SETTINGS } from "../../ranker";
+import {
+  createMemoryUserDocumentBackend,
+  createSettingsStore,
+  createUserDocumentStore,
+  type RankerSettings,
+  type SettingsStore,
+} from "../../storage";
+import {
+  MAX_ISSUES_ERROR,
+  parseMaxIssues,
+  SettingsPanel,
+} from "../SettingsPanel";
+
+const LINK_TYPES: IssueLinkType[] = [
+  { id: "1", name: "Blocks", inward: "is blocked by", outward: "blocks" },
+  { id: "2", name: "Relates", inward: "relates to", outward: "relates to" },
+];
+
+const newStore = () =>
+  createSettingsStore({
+    documents: createUserDocumentStore(createMemoryUserDocumentBackend()),
+    defaults: DEFAULT_SETTINGS,
+  });
+
+type Setup = {
+  store?: SettingsStore;
+  settings?: Partial<RankerSettings>;
+  loadLinkTypes?: () => Promise<IssueLinkType[]>;
+  expand?: boolean;
+};
+
+async function renderPanel({
+  store = newStore(),
+  settings = {},
+  loadLinkTypes = vi.fn().mockResolvedValue(LINK_TYPES),
+  expand = true,
+}: Setup = {}) {
+  const onChange = vi.fn();
+  const onClearCaches = vi.fn();
+  function Harness() {
+    const [current, setCurrent] = useState<RankerSettings>({
+      ...DEFAULT_SETTINGS,
+      ...settings,
+    });
+    return (
+      <SettingsPanel
+        store={store}
+        settings={current}
+        onChange={(next) => {
+          onChange(next);
+          setCurrent(next);
+        }}
+        loadLinkTypes={loadLinkTypes}
+        onClearCaches={onClearCaches}
+      />
+    );
+  }
+  render(<Harness />);
+  if (expand) {
+    await act(async () => {
+      fireEvent.click(toggleButton());
+    });
+  }
+  return { store, onChange, onClearCaches, loadLinkTypes };
+}
+
+const toggleButton = () => screen.getByRole("button", { name: "Settings" });
+
+/** Opens a select's menu by its label. */
+function openSelect(label: string) {
+  const input = screen.getByLabelText(label);
+  fireEvent.focus(input);
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+}
+
+async function choose(label: string, option: string) {
+  openSelect(label);
+  fireEvent.click(await screen.findByRole("option", { name: option }));
+}
+
+const selectValue = (testId: string) =>
+  screen.getByTestId(`${testId}-select--control`);
+
+describe("SettingsPanel", () => {
+  it("is collapsed by default and loads link types only once, when first opened", async () => {
+    const loadLinkTypes = vi.fn().mockResolvedValue(LINK_TYPES);
+    await renderPanel({ loadLinkTypes, expand: false });
+    expect(toggleButton()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("Link types")).not.toBeInTheDocument();
+    expect(loadLinkTypes).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(toggleButton());
+    });
+    expect(toggleButton()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText("Link types")).toBeInTheDocument();
+    expect(loadLinkTypes).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(toggleButton());
+    expect(screen.queryByLabelText("Link types")).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(toggleButton());
+    });
+    expect(loadLinkTypes).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a spinner while the link types load", async () => {
+    let resolve: (types: IssueLinkType[]) => void = () => {};
+    const loadLinkTypes = () =>
+      new Promise<IssueLinkType[]>((r) => {
+        resolve = r;
+      });
+    await renderPanel({ loadLinkTypes });
+    expect(screen.getByText("Loading link types…")).toBeVisible();
+    await act(async () => {
+      resolve(LINK_TYPES);
+    });
+    expect(screen.queryByText("Loading link types…")).not.toBeInTheDocument();
+  });
+
+  it("lists Jira's link types and saves the ones picked", async () => {
+    const { store, onChange } = await renderPanel();
+    expect(selectValue("settings-link-types")).toHaveTextContent("Blocks");
+
+    await choose("Link types", "Relates");
+    await waitFor(async () =>
+      expect((await store.get()).linkTypeNames).toEqual(["Blocks", "Relates"])
+    );
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ linkTypeNames: ["Blocks", "Relates"] })
+    );
+    expect(selectValue("settings-link-types")).toHaveTextContent("Relates");
+  });
+
+  it("allows no link types at all", async () => {
+    const { store } = await renderPanel();
+    expect(
+      screen.queryByText("No link types selected: dependencies are ignored.")
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /remove blocks/i }));
+    expect(
+      await screen.findByText(
+        "No link types selected: dependencies are ignored."
+      )
+    ).toBeVisible();
+    expect((await store.get()).linkTypeNames).toEqual([]);
+  });
+
+  it("keeps a selected name Jira doesn't have, so it can be removed", async () => {
+    const { store } = await renderPanel({
+      settings: { linkTypeNames: ["Depends"] },
+    });
+    expect(selectValue("settings-link-types")).toHaveTextContent("Depends");
+    fireEvent.click(screen.getByRole("button", { name: /remove depends/i }));
+    await waitFor(async () =>
+      expect((await store.get()).linkTypeNames).toEqual([])
+    );
+  });
+
+  it("offers a retry when the link types can't be loaded", async () => {
+    const loadLinkTypes = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Jira is down"))
+      .mockRejectedValueOnce("offline")
+      .mockResolvedValue(LINK_TYPES);
+    await renderPanel({ loadLinkTypes });
+    const alert = await screen.findByTestId("settings-link-types-error");
+    expect(alert).toHaveTextContent("Couldn't load the link types");
+    expect(alert).toHaveTextContent("Jira is down");
+
+    await act(async () => {
+      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    });
+    expect(
+      await screen.findByTestId("settings-link-types-error")
+    ).toHaveTextContent("offline");
+
+    await act(async () => {
+      fireEvent.click(
+        within(screen.getByTestId("settings-link-types-error")).getByRole(
+          "button",
+          { name: "Retry" }
+        )
+      );
+    });
+    expect(
+      screen.queryByTestId("settings-link-types-error")
+    ).not.toBeInTheDocument();
+    expect(loadLinkTypes).toHaveBeenCalledTimes(3);
+    openSelect("Link types");
+    expect(
+      await screen.findByRole("option", { name: "Relates" })
+    ).toBeVisible();
+  });
+
+  it("saves the To Do order and shows the date fields only for dates", async () => {
+    const { store } = await renderPanel();
+    expect(selectValue("settings-todo-order")).toHaveTextContent("Dates");
+    expect(screen.getByLabelText("Start date field")).toBeInTheDocument();
+    expect(screen.getByLabelText("End date field")).toHaveValue("duedate");
+
+    await choose("To Do order", "Created");
+    await waitFor(() =>
+      expect(
+        screen.queryByLabelText("Start date field")
+      ).not.toBeInTheDocument()
+    );
+    expect(screen.queryByLabelText("End date field")).not.toBeInTheDocument();
+    expect((await store.get()).todoStrategy).toBe("created");
+    expect(selectValue("settings-todo-order")).toHaveTextContent("Created");
+
+    await choose("To Do order", "Dates");
+    expect(
+      await screen.findByLabelText("Start date field")
+    ).toBeInTheDocument();
+  });
+
+  it("saves the date fields on blur and on Enter, blank as none", async () => {
+    const { store, onChange } = await renderPanel();
+    const start = screen.getByLabelText("Start date field");
+    fireEvent.change(start, { target: { value: "  customfield_10015 " } });
+    fireEvent.blur(start);
+    await waitFor(async () =>
+      expect((await store.get()).todoStartDateField).toBe("customfield_10015")
+    );
+    await waitFor(() => expect(start).toHaveValue("customfield_10015"));
+
+    const end = screen.getByLabelText("End date field");
+    fireEvent.change(end, { target: { value: "   " } });
+    fireEvent.keyDown(end, { key: "Enter" });
+    await waitFor(async () =>
+      expect((await store.get()).todoEndDateField).toBeNull()
+    );
+    await waitFor(() => expect(end).toHaveValue(""));
+
+    // Unchanged (after trimming): nothing to save.
+    onChange.mockClear();
+    fireEvent.change(start, { target: { value: "customfield_10015  " } });
+    fireEvent.keyDown(start, { key: "Enter" });
+    expect(start).toHaveValue("customfield_10015");
+    fireEvent.blur(end);
+    fireEvent.keyDown(end, { key: "a" });
+    await act(async () => {});
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("saves the inversion policy", async () => {
+    const { store } = await renderPanel();
+    expect(selectValue("settings-inversions")).toHaveTextContent(
+      "Pull blockers up"
+    );
+    expect(
+      screen.getByText("When a blocker ranks below the work it blocks")
+    ).toBeVisible();
+    await choose("Inversions", "Warn");
+    await waitFor(async () =>
+      expect((await store.get()).inversionPolicy).toBe("warn")
+    );
+    expect(selectValue("settings-inversions")).toHaveTextContent("Warn");
+  });
+
+  it("saves a valid max issues and rejects anything else", async () => {
+    const { store, onChange } = await renderPanel();
+    const max = screen.getByLabelText("Max issues");
+    expect(max).toHaveValue(5000);
+
+    for (const bad of ["0", "5001", "1.5", ""]) {
+      fireEvent.change(max, { target: { value: bad } });
+      fireEvent.blur(max);
+      expect(screen.getByText(MAX_ISSUES_ERROR)).toBeVisible();
+    }
+    await act(async () => {});
+    expect(onChange).not.toHaveBeenCalled();
+    expect((await store.get()).maxIssues).toBe(5000);
+
+    fireEvent.change(max, { target: { value: "200" } });
+    fireEvent.keyDown(max, { key: "Enter" });
+    await waitFor(async () => expect((await store.get()).maxIssues).toBe(200));
+    await waitFor(() =>
+      expect(screen.queryByText(MAX_ISSUES_ERROR)).not.toBeInTheDocument()
+    );
+
+    // Unchanged: nothing to save.
+    onChange.mockClear();
+    fireEvent.change(max, { target: { value: "0200" } });
+    fireEvent.blur(max);
+    await act(async () => {});
+    expect(onChange).not.toHaveBeenCalled();
+    expect(max).toHaveValue(200);
+  });
+
+  it("resets to the defaults and resyncs the fields", async () => {
+    const { store, onChange } = await renderPanel({
+      settings: { todoStartDateField: "customfield_1", maxIssues: 300 },
+    });
+    await store.save({ todoStartDateField: "customfield_1", maxIssues: 300 });
+    const max = screen.getByLabelText("Max issues");
+    fireEvent.change(max, { target: { value: "0" } });
+    fireEvent.blur(max);
+    expect(screen.getByText(MAX_ISSUES_ERROR)).toBeVisible();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reset to defaults" })
+      );
+    });
+    expect(onChange).toHaveBeenLastCalledWith(DEFAULT_SETTINGS);
+    expect(await store.get()).toEqual(DEFAULT_SETTINGS);
+    expect(screen.getByLabelText("Max issues")).toHaveValue(5000);
+    expect(screen.getByLabelText("Start date field")).toHaveValue("");
+    expect(screen.queryByText(MAX_ISSUES_ERROR)).not.toBeInTheDocument();
+  });
+
+  it("clears the caches", async () => {
+    const { onClearCaches } = await renderPanel();
+    expect(screen.queryByText("Caches cleared")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear caches" }));
+    expect(onClearCaches).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Caches cleared")).toBeVisible();
+  });
+
+  it("says when a save fails and stays usable", async () => {
+    const real = newStore();
+    const save = vi
+      .fn<SettingsStore["save"]>()
+      .mockRejectedValueOnce(new Error("KVS down"))
+      .mockImplementation((partial) => real.save(partial));
+    const { onChange } = await renderPanel({ store: { ...real, save } });
+
+    await choose("Inversions", "Warn");
+    const alert = await screen.findByTestId("settings-error");
+    expect(alert).toHaveTextContent("Couldn't save your settings");
+    expect(alert).toHaveTextContent("KVS down");
+    expect(onChange).not.toHaveBeenCalled();
+
+    await choose("Inversions", "Warn");
+    await waitFor(() =>
+      expect(screen.queryByTestId("settings-error")).not.toBeInTheDocument()
+    );
+    expect((await real.get()).inversionPolicy).toBe("warn");
+  });
+
+  it("says when a reset fails", async () => {
+    const real = newStore();
+    const reset = vi.fn().mockRejectedValue("offline");
+    await renderPanel({ store: { ...real, reset } });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reset to defaults" })
+      );
+    });
+    expect(screen.getByTestId("settings-error")).toHaveTextContent("offline");
+  });
+});
+
+describe("parseMaxIssues", () => {
+  it.each([
+    ["1", 1],
+    [" 5000 ", 5000],
+    ["42", 42],
+    ["", null],
+    ["  ", null],
+    ["0", null],
+    ["5001", null],
+    ["1.5", null],
+    ["abc", null],
+    ["-3", null],
+  ])("parses %j as %s", (text, expected) => {
+    expect(parseMaxIssues(text)).toBe(expected);
+  });
+});
