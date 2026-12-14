@@ -1,8 +1,10 @@
 // Browser storage: namespaced localStorage caches, JQL presets and settings.
 // createAppStorage wires them for one Jira site and user. The caches always
 // live in the browser; presets and settings live in a user document whose
-// backend is pluggable (localStorage by default, Forge KVS in the app).
-import type { FullContext } from "../forge";
+// backend is pluggable (localStorage by default). createForgeAppStorage is
+// the app's wiring: the user document in Forge KVS through the
+// getUserDocument/putUserDocument resolver (forgeUserDocuments.ts).
+import type { ForgeClient, FullContext } from "../forge";
 import {
   CATEGORY_ENTRY_CACHE_KEY,
   createCategoryEntryCache,
@@ -14,6 +16,7 @@ import {
   type StorageLike,
   type StorageProblem,
 } from "./namespacedStorage";
+import { createInvokeUserDocumentBackend } from "./forgeUserDocuments";
 import { createPresetStore, type PresetStore } from "./presets";
 import {
   createSettingsStore,
@@ -90,6 +93,25 @@ export function createAppStorage({
   };
 }
 
+export type ForgeAppStorageOptions = Omit<
+  AppStorageOptions,
+  "userDocuments"
+> & {
+  /** Reaches the resolver; only `invoke` is used. */
+  client: Pick<ForgeClient, "invoke">;
+};
+
+/** createAppStorage with the user document in Forge KVS, via the resolver. */
+export function createForgeAppStorage({
+  client,
+  ...rest
+}: ForgeAppStorageOptions): AppStorage {
+  return createAppStorage({
+    ...rest,
+    userDocuments: createInvokeUserDocumentBackend(client.invoke),
+  });
+}
+
 export {
   CATEGORY_ENTRY_CACHE_KEY,
   DEFAULT_MAX_CATEGORY_ENTRIES,
@@ -101,6 +123,11 @@ export type {
   CategoryEntryCacheOptions,
   CategoryEntryInput,
 } from "./categoryEntryCache";
+export {
+  GET_USER_DOCUMENT,
+  PUT_USER_DOCUMENT,
+  createInvokeUserDocumentBackend,
+} from "./forgeUserDocuments";
 export {
   createMemoryBackend,
   createNamespacedStorage,

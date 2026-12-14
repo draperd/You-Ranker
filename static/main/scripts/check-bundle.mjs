@@ -15,6 +15,7 @@ const markers = [
   "[forge-offline]", // the offline host's messages
   "forge-offline:kvs:", // the offline KVS fake's namespace
   "Resolver has no definition", // the offline invoke emulation
+  "Invalid user document", // the backend resolvers (src/userDocuments.ts)
 ];
 
 if (!existsSync(buildDir)) {

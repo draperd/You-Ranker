@@ -1,11 +1,11 @@
 import manifest from "../../../../../manifest.yml?raw";
-import { createOfflineHost } from "../../forge-offline";
+import { createOfflineHost, resetOfflineStorage } from "../../forge-offline";
 import type { HostFetchResult, OfflineEnv } from "../../forge-offline";
 import app from "..";
 
 // The offline fixtures through the real harness: the module context, the
-// (empty) mock REST routes and the (absent) resolvers, exactly as
-// `npm run start:offline` serves them.
+// (empty) mock REST routes and the resolvers (the real src/userDocuments.ts
+// on the localStorage KVS), exactly as `npm run start:offline` serves them.
 
 const host = createOfflineHost(app);
 
@@ -17,6 +17,20 @@ const fetchProduct = (restPath: string) =>
     isMultipartFormData: false,
   }) as Promise<HostFetchResult>;
 
+const invoke = (functionKey: string, payload?: unknown) =>
+  host.callBridge("invoke", { functionKey, payload });
+
+const kvsKey = (accountId: string) =>
+  `forge-offline:kvs:you-ranker:v1:user:${accountId}`;
+
+const userDocument = {
+  version: 1,
+  presets: [],
+  lastUsedId: null,
+  seededDefaults: ["mine"],
+  settings: { maxIssues: 10 },
+};
+
 /** The scopes listed under manifest.yml `permissions.scopes`. */
 function manifestScopes(): string[] {
   const block = manifest.match(/^\s*scopes:\n((?:\s+- .+\n)+)/m)?.[1] ?? "";
@@ -24,6 +38,7 @@ function manifestScopes(): string[] {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
@@ -42,7 +57,11 @@ describe("getContext", () => {
     const context = (await host.callBridge("getContext")) as {
       permissions: { scopes: string[] };
     };
-    expect(manifestScopes()).toEqual(["read:jira-work", "write:jira-work"]);
+    expect(manifestScopes()).toEqual([
+      "read:jira-work",
+      "write:jira-work",
+      "storage:app",
+    ]);
     expect(context.permissions.scopes).toEqual(manifestScopes());
   });
 
@@ -72,9 +91,61 @@ describe("routes", () => {
 });
 
 describe("resolvers", () => {
-  it("has none, so invoke rejects", async () => {
+  it("answers a null document before anything is stored", async () => {
+    expect(await invoke("getUserDocument")).toEqual({ document: null });
+  });
+
+  it("stores the user document in the localStorage KVS and reads it back", async () => {
+    expect(await invoke("putUserDocument", { document: userDocument })).toEqual(
+      { ok: true }
+    );
+    expect(await invoke("getUserDocument")).toEqual({
+      document: userDocument,
+    });
+    expect(localStorage.getItem(kvsKey("offline-user-1"))).not.toBeNull();
+  });
+
+  it("keeps the document across a reload", async () => {
+    await invoke("putUserDocument", { document: userDocument });
+    const reloaded = createOfflineHost(app);
+    expect(
+      await reloaded.callBridge("invoke", { functionKey: "getUserDocument" })
+    ).toEqual({ document: userDocument });
+  });
+
+  it("keeps each ?accountId= document separate", async () => {
+    sessionStorage.clear();
+    const other = createOfflineHost(app, {
+      search: () => "?accountId=someone-else",
+      storage: sessionStorage,
+    } as unknown as OfflineEnv);
+    await invoke("putUserDocument", { document: userDocument });
+    expect(
+      await other.callBridge("invoke", { functionKey: "getUserDocument" })
+    ).toEqual({ document: null });
+  });
+
+  it("rejects an invalid document", async () => {
     await expect(
-      host.callBridge("invoke", { functionKey: "anything" })
-    ).rejects.toThrow("Resolver has no definition for 'anything'.");
+      invoke("putUserDocument", { document: { version: 2 } })
+    ).rejects.toThrow("Invalid user document");
+    expect(await invoke("getUserDocument")).toEqual({ document: null });
+  });
+
+  it("rejects an unknown function key", async () => {
+    await expect(invoke("nope")).rejects.toThrow(
+      "Resolver has no definition for 'nope'."
+    );
+  });
+
+  it("forgets the document on resetOfflineStorage", async () => {
+    await invoke("putUserDocument", { document: userDocument });
+    localStorage.setItem("unrelated", "keep me");
+
+    resetOfflineStorage();
+
+    expect(localStorage.getItem(kvsKey("offline-user-1"))).toBeNull();
+    expect(localStorage.getItem("unrelated")).toBe("keep me");
+    expect(await invoke("getUserDocument")).toEqual({ document: null });
   });
 });

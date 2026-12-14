@@ -2,12 +2,19 @@ modules:
   jira:globalPage:
     - key: you-ranker-global-page
       resource: main
+      resolver:
+        function: resolver
       title: You Ranker
       layout: basic
   jira:projectPage:
     - key: you-ranker-project-page
       resource: main
+      resolver:
+        function: resolver
       title: You Ranker
+  function:
+    - key: resolver
+      handler: index.handler
 resources:
   - key: main
     path: static/main/build
@@ -18,6 +25,7 @@ permissions:
   scopes:
     - read:jira-work
     - write:jira-work
+    - storage:app
 
   content:
     styles:
