@@ -8,7 +8,7 @@ const PROJECT_PAGE =
 
 test("previews the default preset on the global page", async ({ page }) => {
   await gotoApp(page);
-  await expect(page.getByTestId("selected-preset")).toHaveText(
+  await expect(page.getByTestId("preset-select--control")).toContainText(
     "My open sprints"
   );
   await page.getByRole("button", { name: "Run" }).click();
@@ -26,8 +26,11 @@ test("previews the default preset on the global page", async ({ page }) => {
 
 test("previews the project's sprint on the project page", async ({ page }) => {
   await gotoApp(page, PROJECT_PAGE);
-  await expect(page.getByTestId("selected-preset")).toHaveText(
+  await expect(page.getByTestId("preset-select--control")).toContainText(
     "Current sprint (YR)"
+  );
+  await expect(page.getByLabel("JQL", { exact: true })).toHaveValue(
+    "project = YR AND sprint in openSprints() AND issuetype not in subTaskIssueTypes()"
   );
   await page.getByRole("button", { name: "Run" }).click();
 
@@ -35,4 +38,48 @@ test("previews the project's sprint on the project page", async ({ page }) => {
     /\d+ issues · \d+ to move · \d+ rank calls|✓ Already in order/
   );
   await expect(page.getByTestId("run-error")).toHaveCount(0);
+});
+
+test("shows Jira error for invalid JQL", async ({ page }) => {
+  await gotoApp(page);
+  await expect(page.getByTestId("preset-select--control")).toContainText(
+    "My open sprints"
+  );
+  await page.getByLabel("JQL", { exact: true }).fill("foo = bar");
+  await page.getByRole("button", { name: "Run" }).click();
+
+  await expect(page.getByTestId("run-error")).toContainText(
+    "Jira couldn't run the query"
+  );
+  await expect(page.getByTestId("run-error")).toContainText(
+    "Field 'foo' does not exist or you do not have permission to view it."
+  );
+});
+
+test("saves a new preset and survives reload", async ({ page }) => {
+  await gotoApp(page);
+  await expect(page.getByTestId("preset-select--control")).toContainText(
+    "My open sprints"
+  );
+  await page.getByLabel("JQL", { exact: true }).fill("project = YR");
+  await page.getByRole("button", { name: "Save as" }).click();
+
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name", { exact: true }).fill("My test preset");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).not.toBeVisible();
+
+  await expect(page.getByTestId("preset-select--control")).toContainText(
+    "My test preset"
+  );
+
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("heading", { name: "You Ranker" })).toBeVisible();
+  await expect(page.getByTestId("preset-select--control")).toContainText(
+    "My test preset"
+  );
+  await expect(page.getByLabel("JQL", { exact: true })).toHaveValue(
+    "project = YR"
+  );
 });
