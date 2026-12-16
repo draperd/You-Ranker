@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState, type KeyboardEvent } from "react";
 import Button from "@atlaskit/button/new";
 import Select from "@atlaskit/select";
 import { Box, Inline, Stack, Text } from "@atlaskit/primitives";
+import Spinner from "@atlaskit/spinner";
 import SectionMessage, {
   SectionMessageAction,
 } from "@atlaskit/section-message";
@@ -350,8 +351,8 @@ export function PresetBar({
       <Inline shouldWrap space="space.100" alignBlock="center">
         <Button
           appearance="primary"
-          isLoading={running}
-          isDisabled={jql.trim() === ""}
+          isDisabled={running || jql.trim() === ""}
+          aria-busy={running}
           onClick={() => {
             clearFeedback();
             onRun(jql);
@@ -359,6 +360,9 @@ export function PresetBar({
         >
           Run
         </Button>
+        {running ? (
+          <Spinner size="small" testId="preset-run-spinner" label="Running" />
+        ) : null}
         <Button
           isDisabled={!dirty}
           onClick={() => {

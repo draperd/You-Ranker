@@ -117,7 +117,7 @@ describe("PresetBar", () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     });
     expect(within(dialog).getByTestId("name-dialog-error")).toHaveTextContent(
-      "empty-name"
+      "The name is empty."
     );
     expect(await store.list()).toHaveLength(2);
   });
@@ -211,7 +211,7 @@ describe("PresetBar", () => {
       });
       expect(
         within(dialog).getByTestId("import-dialog-error")
-      ).toHaveTextContent("invalid-json");
+      ).toHaveTextContent("The file is not valid JSON.");
       expect(await store.list()).toHaveLength(2);
     });
 
@@ -365,9 +365,10 @@ describe("PresetBar", () => {
 
       const dialog = screen.getByRole("dialog");
       expect(dialog).toBeInTheDocument();
-      expect(within(dialog).getByTestId("export-json")).toHaveValue(
-        expect.stringContaining("you-ranker")
-      );
+      const jsonField = within(dialog).getByTestId(
+        "export-json"
+      ) as HTMLTextAreaElement;
+      expect(jsonField.value).toContain('"app": "you-ranker"');
     });
 
     it("opens manual dialog from Show JSON in download notice", async () => {
@@ -387,9 +388,10 @@ describe("PresetBar", () => {
       fireEvent.click(screen.getByRole("button", { name: "Show JSON" }));
       const dialog = screen.getByRole("dialog");
       expect(dialog).toBeInTheDocument();
-      expect(within(dialog).getByTestId("export-json")).toHaveValue(
-        expect.stringContaining("you-ranker")
-      );
+      const jsonField = within(dialog).getByTestId(
+        "export-json"
+      ) as HTMLTextAreaElement;
+      expect(jsonField.value).toContain('"app": "you-ranker"');
     });
   });
 
@@ -424,7 +426,10 @@ describe("PresetBar", () => {
 
   it("shows loading state on Run when running", async () => {
     await renderBar(newStore(), { running: true });
+    // The Run button keeps its accessible name "Run" while running; the
+    // loading state is conveyed by disabling it and showing a spinner beside it.
     expect(runButton()).toBeDisabled();
+    expect(screen.getByTestId("preset-run-spinner")).toBeInTheDocument();
   });
 
   it("shows error when store.save rejects", async () => {
