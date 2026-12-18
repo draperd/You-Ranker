@@ -1,5 +1,10 @@
 import { JiraApiError } from "../../jira";
-import { RankerError, describeRunError, isAbortError } from "../errors";
+import {
+  RankerError,
+  describeApplyError,
+  describeRunError,
+  isAbortError,
+} from "../errors";
 
 const jiraError = (
   status: number,
@@ -96,5 +101,52 @@ describe("isAbortError", () => {
     expect(isAbortError(new Error("x"))).toBe(false);
     expect(isAbortError(null)).toBe(false);
     expect(isAbortError("AbortError")).toBe(false);
+  });
+});
+
+describe("describeApplyError", () => {
+  const rankError = (status: number, errorMessages: string[] = []) =>
+    new JiraApiError(
+      `HTTP ${status}`,
+      status,
+      "/rest/agile/1.0/issue/rank",
+      errorMessages
+    );
+
+  it("explains the rank permission for a 403", () => {
+    expect(describeApplyError(rankError(403, ["Forbidden"]))).toEqual({
+      title: "Jira refused to rank the issues",
+      messages: ["You need the Schedule issues permission in these projects."],
+    });
+  });
+
+  it("recognises the permission by Jira's own message", () => {
+    expect(
+      describeApplyError(
+        rankError(400, ["You do not have the Schedule issues permission."])
+      )
+    ).toEqual({
+      title: "Jira refused to rank the issues",
+      messages: ["You need the Schedule issues permission in these projects."],
+    });
+  });
+
+  it("shows Jira's message for another rank 400", () => {
+    expect(describeApplyError(rankError(400, ["Bad anchor"]))).toEqual({
+      title: "Jira couldn't rank the issues",
+      messages: ["Bad anchor"],
+    });
+  });
+
+  it("reuses the run mapping otherwise", () => {
+    expect(describeApplyError(jiraError(503))).toEqual(
+      describeRunError(jiraError(503))
+    );
+  });
+
+  it("returns null for an abort", () => {
+    expect(
+      describeApplyError(new DOMException("Aborted", "AbortError"))
+    ).toBeNull();
   });
 });

@@ -44,6 +44,8 @@ export type SettingsPanelProps = {
   loadLinkTypes: () => Promise<IssueLinkType[]>;
   /** Forgets the cached Jira metadata (status categories etc.). */
   onClearCaches: () => void;
+  /** Disables the panel (e.g. while an apply is in flight). */
+  disabled?: boolean;
 };
 
 type LinkTypesState =
@@ -104,6 +106,7 @@ export function SettingsPanel({
   onChange,
   loadLinkTypes,
   onClearCaches,
+  disabled = false,
 }: SettingsPanelProps) {
   const id = useId();
   const [expanded, setExpanded] = useState(false);
@@ -237,6 +240,7 @@ export function SettingsPanel({
             appearance="subtle"
             aria-expanded={expanded}
             aria-controls={expanded ? `${id}-fields` : undefined}
+            isDisabled={disabled}
             onClick={toggle}
           >
             Settings

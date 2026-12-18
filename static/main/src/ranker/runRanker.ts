@@ -143,7 +143,7 @@ async function resolveLinkTypes(
 }
 
 /** The date-field ids the search must ask for (duedate is always fetched). */
-function extraDateFields(settings: RankerSettings): string[] {
+export function extraDateFields(settings: RankerSettings): string[] {
   if (settings.todoStrategy !== "dates") return [];
   return [settings.todoStartDateField, settings.todoEndDateField].filter(
     (field): field is string => field !== null && field !== "duedate"

@@ -1,0 +1,138 @@
+import {
+  expect,
+  gotoApp,
+  offlineFlags,
+  swapMockRankKeys,
+  test,
+} from "./fixtures";
+
+// Apply, verify & undo against the offline mock Jira (Y07). The default
+// preset deterministically yields 18 issues · 11 to move · 4 rank calls.
+// The auto fixture fails the test on any console error or unmocked route.
+
+const FULL_PREVIEW = "18 issues · 11 to move · 4 rank calls";
+
+async function runDefault(page: import("@playwright/test").Page) {
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.getByTestId("preview-summary")).toHaveText(FULL_PREVIEW);
+}
+
+test("applies the plan, verifies it and flags success", async ({ page }) => {
+  // A little latency keeps the progress line observable (without it the
+  // whole apply can finish before Playwright polls).
+  await gotoApp(page, "?offlineLatency=150");
+  await runDefault(page);
+
+  await page.getByTestId("apply-button").click();
+  await expect(page.getByTestId("apply-progress")).toHaveText(
+    /Ranking… (call 1 of 4|4 rank calls)/
+  );
+  await expect(page.getByTestId("apply-result")).toHaveText(
+    "✓ Ranked 18 issues in 4 calls — already in order"
+  );
+  const flags = await offlineFlags(page);
+  expect(flags.some((flag) => flag.type === "success")).toBe(true);
+
+  // The snapshot makes Undo available; the mock's order persists, so a
+  // reload + Run finds everything already in order.
+  await expect(page.getByTestId("undo-button")).toBeEnabled();
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.getByTestId("preview-summary")).toHaveText(
+    "✓ Already in order"
+  );
+});
+
+test("undo restores the original order", async ({ page }) => {
+  await gotoApp(page);
+  await runDefault(page);
+  await page.getByTestId("apply-button").click();
+  await expect(page.getByTestId("apply-result")).toHaveText(
+    /✓ Ranked 18 issues in 4 calls/
+  );
+
+  await page.getByTestId("undo-button").click();
+  await expect(page.getByTestId("apply-result")).toHaveText(
+    "✓ Restored 18 issues to the order before the apply"
+  );
+  const flags = await offlineFlags(page);
+  expect(
+    flags.some(
+      (flag) => flag.type === "success" && flag.title.includes("Restored")
+    )
+  ).toBe(true);
+
+  // A fresh Run plans the original moves again.
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.getByTestId("preview-summary")).toHaveText(FULL_PREVIEW);
+});
+
+test("retries a 409 rank conflict and still succeeds", async ({ page }) => {
+  await gotoApp(page, "?offlineRankConflictOnce=1");
+  await runDefault(page);
+  await page.getByTestId("apply-button").click();
+  await expect(page.getByTestId("apply-result")).toHaveText(
+    "✓ Ranked 18 issues in 4 calls — already in order"
+  );
+});
+
+test("reports a per-issue 207 failure and offers Run again", async ({
+  page,
+}) => {
+  // YR-6 is one of the 11 issues the default plan moves.
+  await gotoApp(page, "?offlineRankFail=YR-6");
+  await runDefault(page);
+  await page.getByTestId("apply-button").click();
+  await expect(page.getByTestId("apply-result")).toHaveText(
+    /⚠ \d+ issues still out of order/
+  );
+  await expect(page.getByTestId("apply-failures")).toContainText(
+    "YR-6 — Injected rank failure"
+  );
+  await expect(page.getByRole("button", { name: "Run again" })).toBeVisible();
+});
+
+test("cancelling mid-apply leaves a consistent state", async ({ page }) => {
+  // Latency keeps the apply slow enough to cancel between rank calls.
+  await gotoApp(page, "?offlineLatency=300");
+  await runDefault(page);
+  await page.getByTestId("apply-button").click();
+  await expect(page.getByTestId("apply-progress")).toHaveText(/call 1 of 4/);
+  await page.getByTestId("apply-cancel").click();
+  await expect(page.getByTestId("apply-result")).toHaveText(
+    /Stopped after [1-3] of 4 rank calls/
+  );
+
+  // A re-run plans the remainder, not the full original plan.
+  await page.getByRole("button", { name: "Run" }).click();
+  const summary = page.getByTestId("preview-summary");
+  await expect(summary).toHaveText(/18 issues · \d+ to move · \d+ rank calls/);
+  expect(await summary.innerText()).not.toContain("11 to move");
+});
+
+test("detects a stale preview and asks before applying", async ({ page }) => {
+  await gotoApp(page);
+  await runDefault(page);
+  // Someone changes the order between the preview and Apply.
+  await swapMockRankKeys(page, "YR-1", "YR-2");
+
+  await page.getByTestId("apply-button").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("The order changed since the preview");
+  await expect(dialog).toContainText(/moves now/);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByTestId("apply-result")).toHaveCount(0);
+  await expect(page.getByTestId("preview-summary")).toHaveText(
+    /18 issues · \d+ to move · \d+ rank calls/
+  );
+});
+
+test("stops with the permission message on a rank 403", async ({ page }) => {
+  await gotoApp(page, "?offlineFail=403:PUT%20/rest/agile/1.0/issue/rank");
+  await runDefault(page);
+  await page.getByTestId("apply-button").click();
+  await expect(page.getByTestId("apply-result")).toContainText(
+    "You need the Schedule issues permission in these projects."
+  );
+});

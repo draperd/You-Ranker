@@ -74,3 +74,40 @@ export function describeRunError(e: unknown): DescribedError | null {
     messages: [e instanceof Error ? e.message : String(e)],
   };
 }
+
+/** A 403 from the rank endpoint, or Jira naming the rank permission. */
+function isPermissionError(e: JiraApiError): boolean {
+  if (e.status === 403) return true;
+  return [...e.errorMessages, ...Object.values(e.errors)].some((message) =>
+    /schedule issues/i.test(message)
+  );
+}
+
+/**
+ * The title and lines to show for a failed apply/undo, next to
+ * describeJiraError's run mapping: a rank permission failure gets the
+ * permission explanation; a 400 from the rank endpoint gets Jira's own
+ * message (e.g. a bad anchor); the rest reuse the run mapping.
+ */
+export function describeApplyError(e: unknown): DescribedError | null {
+  if (isAbortError(e)) return null;
+  if (e instanceof JiraApiError) {
+    if (isPermissionError(e)) {
+      return {
+        title: "Jira refused to rank the issues",
+        messages: [
+          "You need the Schedule issues permission in these projects.",
+        ],
+      };
+    }
+    if (e.status === 400) {
+      const messages = [...e.errorMessages, ...Object.values(e.errors)];
+      return {
+        title: "Jira couldn't rank the issues",
+        messages: messages.length > 0 ? messages : [e.message],
+      };
+    }
+    return describeJiraError(e);
+  }
+  return describeRunError(e);
+}

@@ -1,18 +1,24 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Heading from "@atlaskit/heading";
 import { Box, Stack, Text } from "@atlaskit/primitives";
 import SectionMessage from "@atlaskit/section-message";
+import { ApplyControls } from "./components/ApplyControls";
 import { LoadError } from "./components/LoadError";
 import { OrderDiff } from "./components/OrderDiff";
 import { PresetBar } from "./components/PresetBar";
 import { PreviewSummary } from "./components/PreviewSummary";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { WarningsPanel } from "./components/WarningsPanel";
-import type { FullContext } from "./forge";
+import { useForgeClient, type FullContext } from "./forge";
 import {
+  createUndoSnapshotStore,
+  sameIssueSet,
+  sessionBackend,
+  useApply,
   useAppStorage,
   useJiraApi,
   useRanker,
+  type PreviewRef,
   type RankerState,
 } from "./ranker";
 import type { Preset, RankerSettings } from "./storage";
@@ -52,9 +58,13 @@ type Setup =
 function RunResult({
   state,
   siteUrl,
+  onApply,
+  undo,
 }: {
   state: RankerState;
   siteUrl?: string;
+  onApply: (preview: PreviewRef) => void;
+  undo: { sameSet: boolean; onUndo: (preview: PreviewRef) => void } | null;
 }) {
   switch (state.status) {
     case "idle":
@@ -68,7 +78,18 @@ function RunResult({
     case "preview":
       return (
         <>
-          <PreviewSummary stats={state.model.stats} />
+          <PreviewSummary
+            stats={state.model.stats}
+            onApply={() => onApply(state)}
+            undo={
+              undo
+                ? {
+                    sameSet: undo.sameSet,
+                    onUndo: () => undo.onUndo(state),
+                  }
+                : undefined
+            }
+          />
           <WarningsPanel warnings={state.model.warnings} siteUrl={siteUrl} />
           <OrderDiff
             issues={state.model.issues}
@@ -91,13 +112,39 @@ function RunResult({
   }
 }
 
-// The You Ranker page: run the selected preset and preview the new order:
-// the summary, the warnings and the Before/After diff. Run uses the settings
-// as last saved in the panel.
+// The You Ranker page: run the selected preset, preview the new order, then
+// apply it (with a verify re-run) and undo it. Run uses the settings as last
+// saved in the panel; Apply works on the preview as it was run.
 function App({ context }: AppProps) {
   const storage = useAppStorage(context);
   const jira = useJiraApi();
-  const { state, run } = useRanker({ jira, storage });
+  const forgeClient = useForgeClient();
+  const { state, run, adopt } = useRanker({ jira, storage });
+  const snapshotStore = useMemo(
+    () =>
+      createUndoSnapshotStore({
+        cloudId: context.cloudId ?? "unknown-site",
+        accountId: context.accountId ?? "anonymous",
+        backend: sessionBackend(),
+      }),
+    [context.cloudId, context.accountId]
+  );
+
+  const {
+    state: applyState,
+    snapshot,
+    apply,
+    undo,
+    confirm,
+    cancel,
+  } = useApply({
+    jira,
+    storage,
+    showFlag: forgeClient.showFlag,
+    onPreview: adopt,
+    snapshotStore,
+  });
+
   const [setup, setSetup] = useState<Setup>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
@@ -132,7 +179,20 @@ function App({ context }: AppProps) {
   }, [storage, attempt]);
 
   const ready = setup.status === "ready" ? setup : null;
-  const running = state.status === "running";
+  const preview = state.status === "preview" ? state : null;
+  const applyBusy =
+    applyState.status !== "idle" && applyState.status !== "done";
+  // An apply/verify/undo in flight locks the run controls and the settings,
+  // exactly like a run.
+  const running = state.status === "running" || applyBusy;
+  const undoAvailable =
+    preview !== null &&
+    snapshot !== null &&
+    sameIssueSet(snapshot.before, preview.model.before);
+
+  const runAgain = useCallback(() => {
+    if (preview !== null) void apply(preview);
+  }, [apply, preview]);
 
   return (
     <Box padding="space.250">
@@ -173,13 +233,32 @@ function App({ context }: AppProps) {
               setSetup((s) => (s.status === "ready" ? { ...s, settings } : s))
             }
             loadLinkTypes={() => jira.getIssueLinkTypes()}
+            disabled={applyBusy}
             onClearCaches={() => {
               storage.statusCategories.clear();
               storage.categoryEntries.clear();
             }}
           />
         )}
-        <RunResult state={state} siteUrl={context.siteUrl} />
+        <RunResult
+          state={state}
+          siteUrl={context.siteUrl}
+          onApply={(ref) => void apply(ref)}
+          undo={
+            snapshot === null
+              ? null
+              : {
+                  sameSet: undoAvailable,
+                  onUndo: (ref) => void undo(ref),
+                }
+          }
+        />
+        <ApplyControls
+          state={applyState}
+          onConfirm={confirm}
+          onCancel={cancel}
+          onRunAgain={runAgain}
+        />
       </Stack>
     </Box>
   );

@@ -1,6 +1,7 @@
 // The orchestrator: preset, search, rank, preview, apply and verify.
 export {
   RankerError,
+  describeApplyError,
   describeRunError,
   isAbortError,
   type DescribedError,
@@ -8,6 +9,7 @@ export {
 } from "./errors";
 export {
   RUN_PHASES,
+  extraDateFields,
   runRanker,
   type PreviewIssue,
   type PreviewModel,
@@ -16,6 +18,33 @@ export {
   type RunRankerOptions,
   type RunRankerStorage,
 } from "./runRanker";
+export {
+  applyPlan,
+  compareBaselines,
+  type ApplyPlanJira,
+  type ApplyPlanOptions,
+  type ApplyPlanResult,
+  type ApplyProgress,
+  type BaselineComparison,
+} from "./applyPlan";
+export {
+  UNDO_SNAPSHOT_KEY,
+  createUndoSnapshotStore,
+  sameIssueSet,
+  sessionBackend,
+  type UndoSnapshot,
+  type UndoSnapshotStore,
+  type UndoSnapshotStoreOptions,
+} from "./undoSnapshot";
+export {
+  CONFIRM_MOVED_THRESHOLD,
+  useApply,
+  type ApplyResult,
+  type ApplyState,
+  type PreviewRef,
+  type UseApply,
+  type UseApplyOptions,
+} from "./useApply";
 export {
   DEFAULT_SETTINGS,
   INVERSION_POLICIES_MATCH,

@@ -181,3 +181,28 @@ describe("useJiraApi", () => {
     );
   });
 });
+
+describe("useRanker preview retention", () => {
+  it("keeps the jql and settings the preview was run with", async () => {
+    const { result } = setup();
+    await act(() => result.current.run("project = A", DEFAULT_SETTINGS));
+    expect(result.current.state).toMatchObject({
+      status: "preview",
+      model: expect.anything(),
+      jql: "project = A",
+      settings: DEFAULT_SETTINGS,
+    });
+  });
+
+  it("adopts a re-run model as the preview", async () => {
+    const { result } = setup();
+    await act(() => result.current.run("project = A", DEFAULT_SETTINGS));
+    const first = result.current.state;
+    if (first.status !== "preview") throw new Error("no preview");
+    act(() => result.current.adopt(first.model, "other jql", DEFAULT_SETTINGS));
+    expect(result.current.state).toMatchObject({
+      status: "preview",
+      jql: "other jql",
+    });
+  });
+});
