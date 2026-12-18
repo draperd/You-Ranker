@@ -29,12 +29,19 @@ import {
 /** How many moved issues need an explicit confirm before applying. */
 export const CONFIRM_MOVED_THRESHOLD = 100;
 
-/** The calls that did complete before an error stop, as the user reads it. */
-export function appliedCallsText(
+/**
+ * The calls that did complete before an error stop, as the user reads it —
+ * for an apply ("were applied … run the ranker again") and for an undo
+ * ("completed … try Undo again"), because the two need different next steps.
+ */
+export function stoppedCallsText(
   completedCalls: number,
-  calls: number
+  calls: number,
+  isUndo: boolean
 ): string {
-  return `${completedCalls} of ${calls} rank calls were applied before the error. Run the ranker again to plan the rest.`;
+  return isUndo
+    ? `${completedCalls} of ${calls} undo rank calls completed before the error. Try Undo again to finish restoring the original order.`
+    : `${completedCalls} of ${calls} rank calls were applied before the error. Run the ranker again to plan the rest.`;
 }
 
 /** The preview an apply runs against, exactly what useRanker's preview holds. */
@@ -68,7 +75,12 @@ export type ApplyResult =
       stillMoved: number;
       failures: RankFailure[];
     }
-  | { kind: "cancelled"; completedCalls: number; calls: number }
+  | {
+      kind: "cancelled";
+      completedCalls: number;
+      calls: number;
+      isUndo?: boolean;
+    }
   | {
       kind: "error";
       error: DescribedError;
@@ -76,13 +88,28 @@ export type ApplyResult =
       completedCalls: number;
       /** The calls the plan had. */
       calls: number;
+      /** True when it was an undo that stopped, not an apply. */
+      isUndo?: boolean;
     }
   /** The issue set changed since the preview: the preview was replaced, nothing applied. */
   | { kind: "setChanged" }
   /** Undo was asked for, but the current issue set isn't the snapshot's set. */
   | { kind: "undoUnavailable" }
   /** An undo completed: the order is back to the snapshot's baseline. */
-  | { kind: "restored"; total: number; calls: number; failures: RankFailure[] };
+  | { kind: "restored"; total: number; calls: number; failures: RankFailure[] }
+  /**
+   * An undo ran but the order is NOT back to the snapshot's baseline (a 207,
+   * or a concurrent edit): reported as a failed restore, never as an apply
+   * that "left issues out of order". The snapshot is kept, so Undo can be
+   * tried again.
+   */
+  | {
+      kind: "restoreFailed";
+      total: number;
+      calls: number;
+      stillMoved: number;
+      failures: RankFailure[];
+    };
 
 export interface UseApplyOptions {
   jira: JiraApi;
@@ -194,22 +221,30 @@ export function useApply({
 
       // Reports an error stop: the described error, plus — when calls had
       // already completed — how many of the plan's calls were applied, so
-      // the user knows what actually changed in Jira.
+      // the user knows what actually changed in Jira. An undo stop says so
+      // and points back at Undo, not at a fresh run.
       const stopWithError = (
         error: DescribedError,
         completedCalls: number,
-        calls: number
+        calls: number,
+        isUndo: boolean
       ) => {
         put({
           status: "done",
-          result: { kind: "error", error, completedCalls, calls },
+          result: {
+            kind: "error",
+            error,
+            completedCalls,
+            calls,
+            ...(isUndo ? { isUndo: true } : {}),
+          },
         });
         const description = error.messages.join(" ");
         flag(
           "error",
-          error.title,
+          isUndo ? `Undo failed: ${error.title}` : error.title,
           completedCalls > 0
-            ? `${description} ${appliedCallsText(completedCalls, calls)}`
+            ? `${description} ${stoppedCallsText(completedCalls, calls, isUndo)}`
             : description
         );
       };
@@ -221,6 +256,9 @@ export function useApply({
         // For undo: the snapshot's baseline and the JQL it was run with.
         let undoTarget: string[] | null = null;
         let flowJql = preview.jql;
+        // Set by the apply branch once the pre-apply snapshot is built, and
+        // called only after the first rank call actually completes — see (c).
+        let commitSnapshot: (() => void) | null = null;
 
         if (kind === "apply") {
           put({ status: "checking" });
@@ -276,14 +314,24 @@ export function useApply({
               return;
             }
           }
-          // (c) The pre-apply snapshot, in memory and in sessionStorage.
+          // (c) The pre-apply snapshot, in memory and in sessionStorage —
+          // but committed only once a rank call actually completes. An
+          // apply that turns out to be a no-op (typically a stale re-plan
+          // that finds nothing left to move, or a stop before the first
+          // call) must not clobber the snapshot an earlier apply left:
+          // Undo still means "back to before that apply".
           const taken: UndoSnapshot = {
             version: 1,
             jql: preview.jql,
             before: [...model.before],
           };
-          setSnapshot(taken);
-          snapshotStore.set(taken);
+          let snapshotCommitted = false;
+          commitSnapshot = () => {
+            if (snapshotCommitted) return;
+            snapshotCommitted = true;
+            setSnapshot(taken);
+            snapshotStore.set(taken);
+          };
         } else {
           const stored = snapshot;
           if (stored === null) {
@@ -324,6 +372,10 @@ export function useApply({
           signal,
           onProgress: ({ callIndex, calls }) => {
             progress.completedCalls = callIndex;
+            // The first completed call is the moment the apply really
+            // changes something: that's when the snapshot becomes the one
+            // to undo back to.
+            commitSnapshot?.();
             put({ status: "applying", callIndex, calls });
           },
         });
@@ -332,7 +384,12 @@ export function useApply({
           if (error === null) {
             put({ status: "idle" });
           } else {
-            stopWithError(error, executed.completedCalls, plan.moves.length);
+            stopWithError(
+              error,
+              executed.completedCalls,
+              plan.moves.length,
+              isUndo
+            );
           }
           return;
         }
@@ -343,6 +400,7 @@ export function useApply({
               kind: "cancelled",
               completedCalls: executed.completedCalls,
               calls: plan.moves.length,
+              ...(isUndo ? { isUndo: true } : {}),
             },
           });
           return;
@@ -402,6 +460,29 @@ export function useApply({
               `✓ Ranked ${total} issues in ${calls} calls — already in order`
             );
           }
+        } else if (isUndo) {
+          // An undo that didn't get all the way back to the baseline is a
+          // failed restore and is reported as one — never as an apply that
+          // "left issues out of order". The snapshot is kept, so Undo can
+          // be tried again.
+          const total = verified.stats.total;
+          const calls = executed.completedCalls;
+          put({
+            status: "done",
+            result: {
+              kind: "restoreFailed",
+              total,
+              calls,
+              stillMoved,
+              failures: executed.failures,
+            },
+          });
+          flag(
+            "warning",
+            "Undo didn't fully restore the original order",
+            `⚠ ${stillMoved} issue${stillMoved === 1 ? "" : "s"} still differ` +
+              ` from the order before the apply — you can try Undo again`
+          );
         } else {
           const total = verified.stats.total;
           const calls = executed.completedCalls;
@@ -422,6 +503,7 @@ export function useApply({
           );
         }
       } catch (e) {
+        const undoFailed = kind === "undo";
         if (isAbortError(e)) {
           put({
             status: "done",
@@ -429,6 +511,7 @@ export function useApply({
               kind: "cancelled",
               completedCalls: progress.completedCalls,
               calls: progress.calls,
+              ...(undoFailed ? { isUndo: true } : {}),
             },
           });
           return;
@@ -437,7 +520,12 @@ export function useApply({
         if (error === null) {
           put({ status: "idle" });
         } else {
-          stopWithError(error, progress.completedCalls, progress.calls);
+          stopWithError(
+            error,
+            progress.completedCalls,
+            progress.calls,
+            undoFailed
+          );
         }
       } finally {
         if (current.current === controller) current.current = null;

@@ -191,6 +191,31 @@ describe("ApplyControls", () => {
     expect(screen.getByTestId("apply-result")).toHaveTextContent(
       "Stopped after 1 of 4 rank calls"
     );
+    expect(screen.getByTestId("apply-result")).toHaveTextContent(
+      "Run the ranker again to plan the rest."
+    );
+  });
+
+  it("shows a stopped undo as an undo, pointing back at Undo", () => {
+    render(
+      <ApplyControls
+        state={resultState({
+          kind: "cancelled",
+          completedCalls: 1,
+          calls: 4,
+          isUndo: true,
+        })}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+        onRunAgain={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId("apply-result")).toHaveTextContent(
+      "Stopped after 1 of 4 rank calls"
+    );
+    expect(screen.getByTestId("apply-result")).toHaveTextContent(
+      "The undo calls that completed are already in Jira. Try Undo again to finish restoring the original order."
+    );
   });
 
   it("shows the permission message for a rank 403", () => {
@@ -245,6 +270,34 @@ describe("ApplyControls", () => {
     );
   });
 
+  it("names an undo stopped by an error and counts its calls as undo calls", () => {
+    render(
+      <ApplyControls
+        state={resultState({
+          kind: "error",
+          error: {
+            title: "Jira refused to rank the issues",
+            messages: [
+              "You need the Schedule issues permission in these projects.",
+            ],
+          },
+          completedCalls: 2,
+          calls: 4,
+          isUndo: true,
+        })}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+        onRunAgain={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId("apply-result")).toHaveTextContent(
+      "Undo failed: Jira refused to rank the issues"
+    );
+    expect(screen.getByTestId("apply-result")).toHaveTextContent(
+      "2 of 4 undo rank calls completed before the error. Try Undo again to finish restoring the original order."
+    );
+  });
+
   it("shows the restored result and the set-changed explanation", () => {
     render(
       <ApplyControls
@@ -261,6 +314,38 @@ describe("ApplyControls", () => {
     );
     expect(screen.getByTestId("apply-result")).toHaveTextContent(
       "✓ Restored 18 issues to the order before the apply"
+    );
+  });
+
+  it("shows a failed restore as a failed undo, with its failures", () => {
+    render(
+      <ApplyControls
+        state={resultState({
+          kind: "restoreFailed",
+          total: 18,
+          calls: 4,
+          stillMoved: 2,
+          failures: [
+            {
+              issueKey: "YR-6",
+              status: 400,
+              errors: ["Injected rank failure"],
+            },
+          ],
+        })}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+        onRunAgain={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId("apply-result")).toHaveTextContent(
+      "⚠ Undo didn't fully restore the original order"
+    );
+    expect(screen.getByTestId("apply-result")).toHaveTextContent(
+      "2 issues still differ from the order before the apply. The undo calls that completed are in Jira — try Undo again to finish restoring it."
+    );
+    expect(screen.getByTestId("apply-failures")).toHaveTextContent(
+      "YR-6 — Injected rank failure"
     );
   });
 

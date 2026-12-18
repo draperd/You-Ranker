@@ -68,6 +68,87 @@ test("undo restores the original order", async ({ page }) => {
   await expect(page.getByTestId("preview-summary")).toHaveText(FULL_PREVIEW);
 });
 
+test("a stale no-op apply keeps the earlier undo snapshot", async ({
+  page,
+}) => {
+  await gotoApp(page);
+  await runDefault(page);
+  await page.getByTestId("apply-button").click();
+  await expect(page.getByTestId("apply-result")).toHaveText(
+    /✓ Ranked 18 issues in 4 calls/
+  );
+  // The apply left a snapshot of the original (jumbled) order.
+
+  // Someone jumbles the order again, so a new preview plans moves…
+  await swapMockRankKeys(page, "YR-1", "YR-2");
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.getByTestId("preview-summary")).toHaveText(
+    /18 issues · \d+ to move · \d+ rank calls/
+  );
+  // …then someone ranks it to the target before Apply: the stale re-plan
+  // finds nothing left to move, so the apply is a no-op.
+  await swapMockRankKeys(page, "YR-1", "YR-2");
+  await page.getByTestId("apply-button").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("The order changed since the preview");
+  await expect(dialog).toContainText("0 moves now");
+  await dialog.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByTestId("apply-result")).toHaveText(
+    "✓ Ranked 18 issues in 0 calls — already in order"
+  );
+
+  // The no-op apply must not have clobbered the snapshot: Undo still
+  // restores the order from before the first apply…
+  await page.getByTestId("undo-button").click();
+  await expect(page.getByTestId("apply-result")).toHaveText(
+    "✓ Restored 18 issues to the order before the apply"
+  );
+  // …which a fresh Run proves by planning the original moves again.
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.getByTestId("preview-summary")).toHaveText(FULL_PREVIEW);
+});
+
+test("reports a failed undo honestly", async ({ page }) => {
+  await gotoApp(page);
+  await runDefault(page);
+  await page.getByTestId("apply-button").click();
+  await expect(page.getByTestId("apply-result")).toHaveText(
+    /✓ Ranked 18 issues in 4 calls/
+  );
+
+  // Reload with YR-6 failing every rank call (the snapshot lives in
+  // sessionStorage, so Undo survives the reload).
+  await gotoApp(page, "?offlineRankFail=YR-6");
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.getByTestId("preview-summary")).toHaveText(
+    "✓ Already in order"
+  );
+
+  // The undo's rank call that moves YR-6 answers a 207, so the order never
+  // gets all the way back: a failed restore, reported as one.
+  await page.getByTestId("undo-button").click();
+  await expect(page.getByTestId("apply-result")).toContainText(
+    "⚠ Undo didn't fully restore the original order"
+  );
+  await expect(page.getByTestId("apply-result")).toContainText(
+    /issues still differ from the order before the apply/
+  );
+  await expect(page.getByTestId("apply-failures")).toContainText(
+    "YR-6 — Injected rank failure"
+  );
+  const flags = await offlineFlags(page);
+  expect(
+    flags.some(
+      (flag) =>
+        flag.type === "warning" &&
+        flag.title === "Undo didn't fully restore the original order"
+    )
+  ).toBe(true);
+
+  // The snapshot is kept, so Undo can be tried again.
+  await expect(page.getByTestId("undo-button")).toBeEnabled();
+});
+
 test("retries a 409 rank conflict and still succeeds", async ({ page }) => {
   await gotoApp(page, "?offlineRankConflictOnce=1");
   await runDefault(page);

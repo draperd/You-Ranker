@@ -219,6 +219,90 @@ describe("useApply", () => {
     expect(s.script.stats.calls).toBe(0);
   });
 
+  it("keeps the earlier snapshot when a stale re-plan finds nothing to move", async () => {
+    // Apply once: the snapshot now holds that apply's pre-apply order.
+    const s = setup({ applied: inOrder });
+    const first = await s.previewOf();
+    await act(() => s.result.current.apply(first));
+    expect(s.result.current.snapshot).toEqual({
+      version: 1,
+      jql: JQL,
+      before: ["A-1", "A-2"],
+    });
+    expect(s.script.stats.calls).toBe(1);
+
+    // A second preview (someone jumbled the order again), then someone else
+    // ranks it to the target before Apply: the stale re-plan finds 0 moves,
+    // so the apply is a no-op and must not clobber the snapshot.
+    s.box.issues = outOfOrder;
+    const second = await s.previewOf();
+    expect(second.model.stats.moved).toBe(1);
+    s.box.issues = inOrder;
+
+    let done!: Promise<void>;
+    act(() => {
+      done = s.result.current.apply(second);
+    });
+    await waitFor(() =>
+      expect(s.result.current.state).toMatchObject({
+        status: "confirming",
+        kind: "stale",
+      })
+    );
+    await act(async () => {
+      s.result.current.confirm();
+      await done;
+    });
+    expect(s.result.current.state).toMatchObject({
+      status: "done",
+      result: { kind: "applied", stillMoved: 0, calls: 0 },
+    });
+    // No rank call ran, so the first apply's snapshot survives for Undo.
+    expect(s.script.stats.calls).toBe(1);
+    expect(s.result.current.snapshot).toEqual({
+      version: 1,
+      jql: JQL,
+      before: ["A-1", "A-2"],
+    });
+  });
+
+  it("keeps the earlier snapshot when the apply stops before any call", async () => {
+    // The snapshot an earlier apply left, loaded at mount.
+    const backend = createMemoryBackend();
+    const snapshotStore = createUndoSnapshotStore({
+      cloudId: "c1",
+      accountId: "a1",
+      backend,
+    });
+    snapshotStore.set({ version: 1, jql: JQL, before: ["A-2", "A-1"] });
+    const s = setup({
+      snapshotStore,
+      steps: [
+        {
+          error: new JiraApiError(
+            "Forbidden",
+            403,
+            "/rest/agile/1.0/issue/rank",
+            ["You do not have permission to manage issues"]
+          ),
+        },
+      ],
+    });
+    const preview = await s.previewOf();
+    await act(() => s.result.current.apply(preview));
+    expect(s.result.current.state).toMatchObject({
+      status: "done",
+      result: { kind: "error", completedCalls: 0 },
+    });
+    // The first rank call threw, so nothing was applied and the earlier
+    // apply's snapshot survives for Undo.
+    expect(s.result.current.snapshot).toEqual({
+      version: 1,
+      jql: JQL,
+      before: ["A-2", "A-1"],
+    });
+  });
+
   it("declining the stale confirm goes back to idle", async () => {
     const s = setup({ applied: inOrder });
     const preview = await s.previewOf();
@@ -500,6 +584,104 @@ describe("useApply", () => {
     expect(s.showFlag).toHaveBeenLastCalledWith(
       expect.objectContaining({ type: "success" })
     );
+  });
+
+  it("reports an undo that didn't restore as a failed restore", async () => {
+    const s = setup({ applied: inOrder });
+    const preview = await s.previewOf();
+    await act(() => s.result.current.apply(preview));
+    expect(s.result.current.snapshot).not.toBeNull();
+    const applied = s.onPreview.mock.calls.at(-1)?.[0] as PreviewModel;
+    expect(applied.before).toEqual(["A-2", "A-1"]);
+
+    // The undo's rank call answers a 207 for A-2 and moves nothing, so the
+    // order stays as the apply left it: the undo failed to restore.
+    s.jira.rankIssues = async (req) => {
+      await s.script.fn(req);
+      return {
+        ok: false,
+        failures: [
+          { issueKey: "A-2", status: 400, errors: ["Injected rank failure"] },
+        ],
+      };
+    };
+
+    await act(() =>
+      s.result.current.undo({
+        model: applied,
+        jql: JQL,
+        settings: DEFAULT_SETTINGS,
+      })
+    );
+    expect(s.result.current.state).toEqual({
+      status: "done",
+      result: {
+        kind: "restoreFailed",
+        total: 2,
+        calls: 1,
+        stillMoved: 2,
+        failures: [
+          { issueKey: "A-2", status: 400, errors: ["Injected rank failure"] },
+        ],
+      },
+    });
+    // The flag names the failed restore, not an apply's "out of order".
+    expect(s.showFlag).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: "warning",
+        title: "Undo didn't fully restore the original order",
+      })
+    );
+    // The snapshot survives: Undo can be tried again.
+    expect(s.result.current.snapshot).toEqual({
+      version: 1,
+      jql: JQL,
+      before: ["A-1", "A-2"],
+    });
+  });
+
+  it("reports an undo stopped by an error as a failed undo", async () => {
+    const s = setup({ applied: inOrder });
+    const preview = await s.previewOf();
+    await act(() => s.result.current.apply(preview));
+    const applied = s.onPreview.mock.calls.at(-1)?.[0] as PreviewModel;
+
+    s.jira.rankIssues = async () => {
+      throw new JiraApiError("Forbidden", 403, "/rest/agile/1.0/issue/rank", [
+        "You do not have permission to manage issues",
+      ]);
+    };
+
+    await act(() =>
+      s.result.current.undo({
+        model: applied,
+        jql: JQL,
+        settings: DEFAULT_SETTINGS,
+      })
+    );
+    expect(s.result.current.state).toEqual({
+      status: "done",
+      result: {
+        kind: "error",
+        error: {
+          title: "Jira refused to rank the issues",
+          messages: [
+            "You need the Schedule issues permission in these projects.",
+          ],
+        },
+        completedCalls: 0,
+        calls: 1,
+        isUndo: true,
+      },
+    });
+    // The flag names the undo, and the snapshot is kept for a retry.
+    expect(s.showFlag).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: "error",
+        title: "Undo failed: Jira refused to rank the issues",
+      })
+    );
+    expect(s.result.current.snapshot).not.toBeNull();
   });
 
   it("explains when undo's issue set no longer matches the snapshot", async () => {

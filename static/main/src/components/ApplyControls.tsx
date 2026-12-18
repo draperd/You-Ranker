@@ -1,7 +1,9 @@
 // The apply flow's UI (Y07): the confirmation dialog (a large apply, or a
 // preview that went stale), the progress line with its Cancel button, and the
 // result message — success, the per-issue failures of a 207, a stop, or an
-// error such as the missing Schedule issues permission.
+// error such as the missing Schedule issues permission. Undo results say
+// they're undo results: a restore that didn't get all the way back, or an
+// undo stopped by an error or a cancel, never reads as an apply.
 import Button from "@atlaskit/button/new";
 import Modal, {
   ModalBody,
@@ -14,7 +16,7 @@ import SectionMessage, {
   SectionMessageAction,
 } from "@atlaskit/section-message";
 import type { RankFailure } from "../jira";
-import { appliedCallsText, type ApplyResult, type ApplyState } from "../ranker";
+import { stoppedCallsText, type ApplyResult, type ApplyState } from "../ranker";
 
 export type ApplyControlsProps = {
   /** The apply flow's state (useApply). */
@@ -138,8 +140,9 @@ export function ApplyResultMessage({
           testId="apply-result"
         >
           <p>
-            The calls that completed are already in Jira. Run the ranker again
-            to plan the rest.
+            {result.isUndo
+              ? "The undo calls that completed are already in Jira. Try Undo again to finish restoring the original order."
+              : "The calls that completed are already in Jira. Run the ranker again to plan the rest."}
           </p>
         </SectionMessage>
       );
@@ -147,14 +150,24 @@ export function ApplyResultMessage({
       return (
         <SectionMessage
           appearance="error"
-          title={result.error.title}
+          title={
+            result.isUndo
+              ? `Undo failed: ${result.error.title}`
+              : result.error.title
+          }
           testId="apply-result"
         >
           {result.error.messages.map((message, index) => (
             <p key={index}>{message}</p>
           ))}
           {result.completedCalls > 0 ? (
-            <p>{appliedCallsText(result.completedCalls, result.calls)}</p>
+            <p>
+              {stoppedCallsText(
+                result.completedCalls,
+                result.calls,
+                result.isUndo === true
+              )}
+            </p>
           ) : null}
         </SectionMessage>
       );
@@ -165,6 +178,21 @@ export function ApplyResultMessage({
           title={`✓ Restored ${result.total} issues to the order before the apply`}
           testId="apply-result"
         >
+          <FailureList failures={result.failures} />
+        </SectionMessage>
+      );
+    case "restoreFailed":
+      return (
+        <SectionMessage
+          appearance="warning"
+          title="⚠ Undo didn't fully restore the original order"
+          testId="apply-result"
+        >
+          <p>
+            {result.stillMoved} issue{result.stillMoved === 1 ? "" : "s"} still
+            differ from the order before the apply. The undo calls that
+            completed are in Jira — try Undo again to finish restoring it.
+          </p>
           <FailureList failures={result.failures} />
         </SectionMessage>
       );
