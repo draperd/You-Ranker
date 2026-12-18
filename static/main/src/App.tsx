@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import Button from "@atlaskit/button/new";
 import Heading from "@atlaskit/heading";
-import { Box, Inline, Stack, Text } from "@atlaskit/primitives";
+import { Box, Stack, Text } from "@atlaskit/primitives";
 import SectionMessage from "@atlaskit/section-message";
 import { LoadError } from "./components/LoadError";
+import { PresetBar } from "./components/PresetBar";
 import { PreviewSummary } from "./components/PreviewSummary";
 import { SettingsPanel } from "./components/SettingsPanel";
 import type { FullContext } from "./forge";
@@ -39,7 +39,12 @@ type AppProps = {
 /** The preset to run and the settings to run it with, once loaded. */
 type Setup =
   | { status: "loading" }
-  | { status: "ready"; preset: Preset | null; settings: RankerSettings }
+  | {
+      status: "ready";
+      presets: Preset[];
+      selectedId: string | null;
+      settings: RankerSettings;
+    }
   | { status: "failed"; detail: string };
 
 function RunResult({ state }: { state: RankerState }) {
@@ -68,8 +73,8 @@ function RunResult({ state }: { state: RankerState }) {
 }
 
 // The You Ranker page: run the selected preset and preview the new order.
-// The PresetBar (Y06b2) replaces the preset/Run row; Y06c adds the order
-// diff and the warnings. Run uses the settings as last saved in the panel.
+// Y06c adds the order diff and the warnings. Run uses the settings as last
+// saved in the panel.
 function App({ context }: AppProps) {
   const storage = useAppStorage(context);
   const jira = useJiraApi();
@@ -85,9 +90,10 @@ function App({ context }: AppProps) {
       const presets = await storage.presets.list();
       const lastUsedId = await storage.presets.getLastUsedId();
       const settings = await storage.settings.get();
-      const preset =
+      const selected =
         presets.find((p) => p.id === lastUsedId) ?? presets[0] ?? null;
-      return { status: "ready", preset, settings } as const;
+      const selectedId = selected?.id ?? null;
+      return { status: "ready", presets, selectedId, settings } as const;
     })().then(
       (ready) => {
         if (!ignore) setSetup(ready);
@@ -126,24 +132,19 @@ function App({ context }: AppProps) {
             detail={setup.detail}
             onRetry={() => setAttempt((n) => n + 1)}
           />
+        ) : ready === null ? (
+          <Text as="p" color="color.text.subtle">
+            Loading presets…
+          </Text>
         ) : (
-          <Inline space="space.150" alignBlock="center">
-            <Text as="p" testId="selected-preset">
-              {ready === null
-                ? "Loading presets…"
-                : (ready.preset?.name ?? "No presets yet")}
-            </Text>
-            <Button
-              appearance="primary"
-              isDisabled={ready?.preset == null}
-              isLoading={running}
-              onClick={() => {
-                if (ready?.preset) void run(ready.preset.jql, ready.settings);
-              }}
-            >
-              Run
-            </Button>
-          </Inline>
+          <PresetBar
+            key={attempt}
+            store={storage.presets}
+            initialPresets={ready.presets}
+            initialSelectedId={ready.selectedId}
+            running={running}
+            onRun={(jql) => void run(jql, ready.settings)}
+          />
         )}
         {ready === null ? null : (
           <SettingsPanel

@@ -109,7 +109,9 @@ async function renderApp(options?: FakeForgeClientOptions | FakeForgeClient) {
 const runButton = () => screen.getByRole("button", { name: "Run" });
 
 async function presetLoaded(name: string) {
-  expect(await screen.findByText(name)).toBeVisible();
+  await waitFor(() =>
+    expect(screen.getByTestId("preset-select--control")).toHaveTextContent(name)
+  );
   expect(runButton()).toBeEnabled();
 }
 
@@ -307,6 +309,39 @@ describe("App", () => {
     expect(await screen.findByTestId("load-error")).toHaveTextContent(
       "offline"
     );
+  });
+
+  it("runs edited JQL with ORDER BY Rank ASC", async () => {
+    const searches: Searches = [];
+    await renderApp({ requestJira: jiraRoutes(searches) });
+    await presetLoaded("My open sprints");
+
+    fireEvent.change(screen.getByLabelText("JQL", { exact: true }), {
+      target: { value: "project = YR" },
+    });
+    fireEvent.click(runButton());
+    expect(
+      await screen.findByText("2 issues · 1 to move · 1 rank calls")
+    ).toBeVisible();
+    expect(searches[0]?.jql).toBe("project = YR ORDER BY Rank ASC");
+  });
+
+  it("runs on Ctrl+Enter from the JQL textarea", async () => {
+    const searches: Searches = [];
+    await renderApp({ requestJira: jiraRoutes(searches) });
+    await presetLoaded("My open sprints");
+
+    fireEvent.change(screen.getByLabelText("JQL", { exact: true }), {
+      target: { value: "project = YR" },
+    });
+    fireEvent.keyDown(screen.getByLabelText("JQL", { exact: true }), {
+      key: "Enter",
+      ctrlKey: true,
+    });
+    expect(
+      await screen.findByText("2 issues · 1 to move · 1 rank calls")
+    ).toBeVisible();
+    expect(searches[0]?.jql).toBe("project = YR ORDER BY Rank ASC");
   });
 });
 

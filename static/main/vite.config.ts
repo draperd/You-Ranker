@@ -39,8 +39,9 @@ export default defineConfig({
   // (docs/OFFLINE_MODE.md §3.5). It is needed while
   // @atlaskit/icon 38 ships its `core/*` icons only as CommonJS (there
   // is no ESM build of them), and both the app's own code and the dist/esm of
-  // @atlaskit/button, avatar, form, inline-edit, lozenge, react-select,
-  // section-message, select, tag and toggle default-import them. Keep it until
+  // @atlaskit/button, avatar, form, inline-edit, lozenge, modal-dialog,
+  // react-select, section-message, select, tag and toggle default-import them.
+  // Keep it until
   // @atlaskit/icon publishes ESM icon entry points.
   legacy: { inconsistentCjsInterop: true },
 });

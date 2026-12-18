@@ -20,7 +20,7 @@ test("edits the settings, keeps them across a reload and runs with them", async 
   page,
 }) => {
   await gotoApp(page);
-  await expect(page.getByTestId("selected-preset")).toHaveText(
+  await expect(page.getByTestId("preset-select--control")).toContainText(
     "My open sprints"
   );
   await openSettings(page);
@@ -46,7 +46,7 @@ test("edits the settings, keeps them across a reload and runs with them", async 
 
   await page.reload();
   await waitForApp(page);
-  await expect(page.getByTestId("selected-preset")).toHaveText(
+  await expect(page.getByTestId("preset-select--control")).toContainText(
     "My open sprints"
   );
   await openSettings(page);
