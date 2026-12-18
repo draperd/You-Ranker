@@ -106,6 +106,8 @@ test("cancelling mid-apply leaves a consistent state", async ({ page }) => {
 
   // A re-run plans the remainder, not the full original plan.
   await page.getByRole("button", { name: "Run" }).click();
+  // The new Run cleared the stop result: only its own preview shows.
+  await expect(page.getByTestId("apply-result")).toHaveCount(0);
   const summary = page.getByTestId("preview-summary");
   await expect(summary).toHaveText(/18 issues · \d+ to move · \d+ rank calls/);
   expect(await summary.innerText()).not.toContain("11 to move");
@@ -135,4 +137,26 @@ test("stops with the permission message on a rank 403", async ({ page }) => {
   await expect(page.getByTestId("apply-result")).toContainText(
     "You need the Schedule issues permission in these projects."
   );
+});
+
+test("reports the calls applied before a rank 403 stop", async ({ page }) => {
+  // The first rank call succeeds, the second answers 403: the apply stops
+  // mid-plan with one call already in Jira.
+  await gotoApp(page, "?offlineRankErrorAfter=1");
+  await runDefault(page);
+  await page.getByTestId("apply-button").click();
+  await expect(page.getByTestId("apply-result")).toContainText(
+    "You need the Schedule issues permission in these projects."
+  );
+  await expect(page.getByTestId("apply-result")).toContainText(
+    "1 of 4 rank calls were applied before the error"
+  );
+
+  // A new Run replaces the error result with its own preview, and plans
+  // only the remainder.
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.getByTestId("apply-result")).toHaveCount(0);
+  const summary = page.getByTestId("preview-summary");
+  await expect(summary).toHaveText(/18 issues · \d+ to move · \d+ rank calls/);
+  expect(await summary.innerText()).not.toContain("11 to move");
 });

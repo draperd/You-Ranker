@@ -8,7 +8,7 @@ import { DEFAULT_SETTINGS } from "../settings";
 import { runRanker, type PreviewModel } from "../runRanker";
 import { useApply, type PreviewRef } from "../useApply";
 import { createUndoSnapshotStore } from "../undoSnapshot";
-import { fakeJira, issue, memoryStorage, scriptedRank } from "./fakes";
+import { RANK_OK, fakeJira, issue, memoryStorage, scriptedRank } from "./fakes";
 
 const outOfOrder = [
   issue({ key: "A-1", category: "new" }),
@@ -372,11 +372,94 @@ describe("useApply", () => {
             "You need the Schedule issues permission in these projects.",
           ],
         },
+        completedCalls: 0,
+        calls: 1,
       },
     });
     expect(s.showFlag).toHaveBeenCalledWith(
       expect.objectContaining({ type: "error" })
     );
+  });
+
+  it("reports the calls applied before an error stop", async () => {
+    // 129 moves over 3 calls; the second call throws a 403, so the apply
+    // stops with the first call already in Jira.
+    const keys = Array.from({ length: 130 }, (_, i) => `A-${i + 1}`);
+    const issues = keys.map((key) => issue({ key }));
+    const s = setup({
+      search: () => ({ issues, truncated: false }),
+      applied: [...issues].reverse(),
+      steps: [
+        RANK_OK,
+        {
+          error: new JiraApiError(
+            "Forbidden",
+            403,
+            "/rest/agile/1.0/issue/rank",
+            ["You do not have permission to manage issues"]
+          ),
+        },
+      ],
+    });
+    const model = previewModel(keys, [...keys].reverse());
+
+    let done!: Promise<void>;
+    act(() => {
+      done = s.result.current.apply({
+        model,
+        jql: JQL,
+        settings: DEFAULT_SETTINGS,
+      });
+    });
+    await waitFor(() =>
+      expect(s.result.current.state).toMatchObject({
+        status: "confirming",
+        kind: "large",
+      })
+    );
+    await act(async () => {
+      s.result.current.confirm();
+      await done;
+    });
+    expect(s.result.current.state).toEqual({
+      status: "done",
+      result: {
+        kind: "error",
+        error: {
+          title: "Jira refused to rank the issues",
+          messages: [
+            "You need the Schedule issues permission in these projects.",
+          ],
+        },
+        completedCalls: 1,
+        calls: 3,
+      },
+    });
+    // The flag says how much was applied, not just that it failed.
+    expect(s.showFlag).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: "error",
+        description: expect.stringContaining(
+          "1 of 3 rank calls were applied before the error"
+        ),
+      })
+    );
+  });
+
+  it("reset clears a finished result but keeps the snapshot", async () => {
+    const s = setup({ applied: inOrder });
+    const preview = await s.previewOf();
+    await act(() => s.result.current.apply(preview));
+    expect(s.result.current.state.status).toBe("done");
+
+    act(() => s.result.current.reset());
+    expect(s.result.current.state).toEqual({ status: "idle" });
+    // The snapshot survives: the partial apply can still be undone.
+    expect(s.result.current.snapshot).not.toBeNull();
+
+    // Resetting again (e.g. a Run from the idle state) is a no-op.
+    act(() => s.result.current.reset());
+    expect(s.result.current.state).toEqual({ status: "idle" });
   });
 
   it("undoes an apply back to the snapshot's order", async () => {

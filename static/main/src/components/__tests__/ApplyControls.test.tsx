@@ -204,6 +204,8 @@ describe("ApplyControls", () => {
               "You need the Schedule issues permission in these projects.",
             ],
           },
+          completedCalls: 0,
+          calls: 1,
         })}
         onConfirm={vi.fn()}
         onCancel={vi.fn()}
@@ -212,6 +214,34 @@ describe("ApplyControls", () => {
     );
     expect(screen.getByTestId("apply-result")).toHaveTextContent(
       "You need the Schedule issues permission in these projects."
+    );
+    // Nothing was applied, so there is no applied-calls line.
+    expect(screen.getByTestId("apply-result")).not.toHaveTextContent(
+      "rank calls were applied"
+    );
+  });
+
+  it("shows how many calls were applied before an error stop", () => {
+    render(
+      <ApplyControls
+        state={resultState({
+          kind: "error",
+          error: {
+            title: "Jira refused to rank the issues",
+            messages: [
+              "You need the Schedule issues permission in these projects.",
+            ],
+          },
+          completedCalls: 2,
+          calls: 4,
+        })}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+        onRunAgain={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId("apply-result")).toHaveTextContent(
+      "2 of 4 rank calls were applied before the error. Run the ranker again to plan the rest."
     );
   });
 

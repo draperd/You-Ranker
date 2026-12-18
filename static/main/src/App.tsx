@@ -137,6 +137,7 @@ function App({ context }: AppProps) {
     undo,
     confirm,
     cancel,
+    reset: resetApply,
   } = useApply({
     jira,
     storage,
@@ -222,7 +223,12 @@ function App({ context }: AppProps) {
             initialPresets={ready.presets}
             initialSelectedId={ready.selectedId}
             running={running}
-            onRun={(jql) => void run(jql, ready.settings)}
+            onRun={(jql) => {
+              // A new Run replaces the preview the last result was about,
+              // so the finished apply result goes with it.
+              resetApply();
+              void run(jql, ready.settings);
+            }}
           />
         )}
         {ready === null ? null : (

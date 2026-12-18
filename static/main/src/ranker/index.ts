@@ -38,6 +38,7 @@ export {
 } from "./undoSnapshot";
 export {
   CONFIRM_MOVED_THRESHOLD,
+  appliedCallsText,
   useApply,
   type ApplyResult,
   type ApplyState,

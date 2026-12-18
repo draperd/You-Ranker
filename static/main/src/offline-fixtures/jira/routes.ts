@@ -131,6 +131,9 @@ export function createMockJiraRoutes({
   let byKey: Map<string, MockIssue> | undefined;
   let byId: Map<string, MockIssue> | undefined;
   let rankConflictUsed = false;
+  // How many rank calls completed (204 or 207), for offlineRankErrorAfter.
+  let rankCallsCompleted = 0;
+  let rankErrorAfterUsed = false;
 
   const data = () => (dataset ??= buildDataset());
   const mockState = () => (state ??= createMockJiraState({ storage }));
@@ -297,6 +300,20 @@ export function createMockJiraRoutes({
       rankConflictUsed = true;
       throw offlineError(409, jiraError("Rank conflict, please retry"));
     }
+    // ?offlineRankErrorAfter=<n>: once <n> rank calls have completed, the
+    // next one answers 403 (once), so an apply stops mid-plan.
+    const errorAfter = positiveInt(params.get("offlineRankErrorAfter"));
+    if (
+      errorAfter !== undefined &&
+      !rankErrorAfterUsed &&
+      rankCallsCompleted >= errorAfter
+    ) {
+      rankErrorAfterUsed = true;
+      throw offlineError(
+        403,
+        jiraError("You do not have permission to manage issues")
+      );
+    }
     const failing = new Set(
       (params.get("offlineRankFail") ?? "")
         .split(",")
@@ -316,7 +333,10 @@ export function createMockJiraRoutes({
         )
       );
     }
-    if (failed.length === 0) return offlineResponse({ status: 204 });
+    rankCallsCompleted++;
+    if (failed.length === 0) {
+      return offlineResponse({ status: 204 });
+    }
     return offlineResponse({
       status: 207,
       body: {

@@ -29,6 +29,14 @@ import {
 /** How many moved issues need an explicit confirm before applying. */
 export const CONFIRM_MOVED_THRESHOLD = 100;
 
+/** The calls that did complete before an error stop, as the user reads it. */
+export function appliedCallsText(
+  completedCalls: number,
+  calls: number
+): string {
+  return `${completedCalls} of ${calls} rank calls were applied before the error. Run the ranker again to plan the rest.`;
+}
+
 /** The preview an apply runs against, exactly what useRanker's preview holds. */
 export interface PreviewRef {
   model: PreviewModel;
@@ -61,7 +69,14 @@ export type ApplyResult =
       failures: RankFailure[];
     }
   | { kind: "cancelled"; completedCalls: number; calls: number }
-  | { kind: "error"; error: DescribedError }
+  | {
+      kind: "error";
+      error: DescribedError;
+      /** Calls that completed before the error (0 when the first one threw). */
+      completedCalls: number;
+      /** The calls the plan had. */
+      calls: number;
+    }
   /** The issue set changed since the preview: the preview was replaced, nothing applied. */
   | { kind: "setChanged" }
   /** Undo was asked for, but the current issue set isn't the snapshot's set. */
@@ -92,6 +107,11 @@ export interface UseApply {
   confirm(): void;
   /** Aborts the flow in flight, or declines a pending confirmation. */
   cancel(): void;
+  /**
+   * Clears a finished result — a new Run replaces it with its own preview.
+   * Never touches a flow in flight (the run controls stay disabled then).
+   */
+  reset(): void;
 }
 
 function deferred(): { promise: Promise<boolean>; resolve(v: boolean): void } {
@@ -171,6 +191,28 @@ export function useApply({
       // The last known progress, so a cancel during verify can still say
       // how many calls had completed.
       const progress = { completedCalls: 0, calls: 0 };
+
+      // Reports an error stop: the described error, plus — when calls had
+      // already completed — how many of the plan's calls were applied, so
+      // the user knows what actually changed in Jira.
+      const stopWithError = (
+        error: DescribedError,
+        completedCalls: number,
+        calls: number
+      ) => {
+        put({
+          status: "done",
+          result: { kind: "error", error, completedCalls, calls },
+        });
+        const description = error.messages.join(" ");
+        flag(
+          "error",
+          error.title,
+          completedCalls > 0
+            ? `${description} ${appliedCallsText(completedCalls, calls)}`
+            : description
+        );
+      };
 
       try {
         let model = preview.model;
@@ -287,13 +329,10 @@ export function useApply({
         });
         if (executed.stoppedBy === "error") {
           const error = describeApplyError(executed.error);
-          put(
-            error === null
-              ? { status: "idle" }
-              : { status: "done", result: { kind: "error", error } }
-          );
-          if (error !== null) {
-            flag("error", error.title, error.messages.join(" "));
+          if (error === null) {
+            put({ status: "idle" });
+          } else {
+            stopWithError(error, executed.completedCalls, plan.moves.length);
           }
           return;
         }
@@ -395,13 +434,11 @@ export function useApply({
           return;
         }
         const error = describeApplyError(e);
-        put(
-          error === null
-            ? { status: "idle" }
-            : { status: "done", result: { kind: "error", error } }
-        );
-        if (error !== null)
-          flag("error", error.title, error.messages.join(" "));
+        if (error === null) {
+          put({ status: "idle" });
+        } else {
+          stopWithError(error, progress.completedCalls, progress.calls);
+        }
       } finally {
         if (current.current === controller) current.current = null;
       }
@@ -436,5 +473,12 @@ export function useApply({
     current.current?.abort();
   }, []);
 
-  return { state, snapshot, apply, undo, confirm, cancel };
+  // A new Run replaces a finished result with its own preview, so the old
+  // result message must not linger next to it. Only a "done" state clears;
+  // a flow in flight keeps its state (and blocks the Run button anyway).
+  const reset = useCallback(() => {
+    setState((s) => (s.status === "done" ? { status: "idle" } : s));
+  }, []);
+
+  return { state, snapshot, apply, undo, confirm, cancel, reset };
 }

@@ -386,6 +386,7 @@ Read from the page URL on every request, so you can change them in the address b
 - `?offlineSearchPageSize=7`: search pages of 7 issues, to exercise the client's paging.
 - `?offlineRankConflictOnce=1`: the first rank call (per page load) answers **409** `Rank conflict, please retry` and changes nothing; the client retries.
 - `?offlineRankFail=YR-7,YR-9`: a rank call that includes any listed key answers **207** with one entry per issue, `status: 400` and `errors: ["Injected rank failure"]` for the listed ones; only the others move (as one block, at the anchor).
+- `?offlineRankErrorAfter=1`: once that many rank calls have completed (204 or 207), the next one answers **403** `You do not have permission to manage issues` (once per page load), so an apply stops mid-plan with some calls already applied.
 - The harness's own knobs work too (see [Knobs](#knobs)), e.g. `?offlineFail=503:PUT%20/rest/agile/1.0/issue/rank` or `?offlineLatency=300`.
 
 ### Persistence and reset

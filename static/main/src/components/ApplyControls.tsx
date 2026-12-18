@@ -14,7 +14,7 @@ import SectionMessage, {
   SectionMessageAction,
 } from "@atlaskit/section-message";
 import type { RankFailure } from "../jira";
-import type { ApplyResult, ApplyState } from "../ranker";
+import { appliedCallsText, type ApplyResult, type ApplyState } from "../ranker";
 
 export type ApplyControlsProps = {
   /** The apply flow's state (useApply). */
@@ -153,6 +153,9 @@ export function ApplyResultMessage({
           {result.error.messages.map((message, index) => (
             <p key={index}>{message}</p>
           ))}
+          {result.completedCalls > 0 ? (
+            <p>{appliedCallsText(result.completedCalls, result.calls)}</p>
+          ) : null}
         </SectionMessage>
       );
     case "restored":
