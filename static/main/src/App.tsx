@@ -3,9 +3,11 @@ import Heading from "@atlaskit/heading";
 import { Box, Stack, Text } from "@atlaskit/primitives";
 import SectionMessage from "@atlaskit/section-message";
 import { LoadError } from "./components/LoadError";
+import { OrderDiff } from "./components/OrderDiff";
 import { PresetBar } from "./components/PresetBar";
 import { PreviewSummary } from "./components/PreviewSummary";
 import { SettingsPanel } from "./components/SettingsPanel";
+import { WarningsPanel } from "./components/WarningsPanel";
 import type { FullContext } from "./forge";
 import {
   useAppStorage,
@@ -47,7 +49,13 @@ type Setup =
     }
   | { status: "failed"; detail: string };
 
-function RunResult({ state }: { state: RankerState }) {
+function RunResult({
+  state,
+  siteUrl,
+}: {
+  state: RankerState;
+  siteUrl?: string;
+}) {
   switch (state.status) {
     case "idle":
       return (
@@ -58,7 +66,18 @@ function RunResult({ state }: { state: RankerState }) {
     case "running":
       return <PreviewSummary phase={state.phase} />;
     case "preview":
-      return <PreviewSummary stats={state.model.stats} />;
+      return (
+        <>
+          <PreviewSummary stats={state.model.stats} />
+          <WarningsPanel warnings={state.model.warnings} siteUrl={siteUrl} />
+          <OrderDiff
+            issues={state.model.issues}
+            before={state.model.before}
+            after={state.model.after}
+            siteUrl={siteUrl}
+          />
+        </>
+      );
     case "error":
       return (
         <Box role="alert" testId="run-error">
@@ -72,9 +91,9 @@ function RunResult({ state }: { state: RankerState }) {
   }
 }
 
-// The You Ranker page: run the selected preset and preview the new order.
-// Y06c adds the order diff and the warnings. Run uses the settings as last
-// saved in the panel.
+// The You Ranker page: run the selected preset and preview the new order:
+// the summary, the warnings and the Before/After diff. Run uses the settings
+// as last saved in the panel.
 function App({ context }: AppProps) {
   const storage = useAppStorage(context);
   const jira = useJiraApi();
@@ -160,7 +179,7 @@ function App({ context }: AppProps) {
             }}
           />
         )}
-        <RunResult state={state} />
+        <RunResult state={state} siteUrl={context.siteUrl} />
       </Stack>
     </Box>
   );
