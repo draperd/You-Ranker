@@ -1,0 +1,25 @@
+/* The OrderDiff columns: Before | After side by side on wide screens,
+   stacked on narrow ones. xcss can't express media queries, so this rule
+   lives here; wired from src/index.tsx. Nothing the unit tests assert depends
+   on it (jsdom ignores media queries anyway). */
+.order-diff-columns {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.order-diff-column {
+  flex: 1 1 0;
+  min-width: 18rem;
+}
+
+@media (max-width: 640px) {
+  .order-diff-columns {
+    flex-direction: column;
+  }
+
+  .order-diff-column {
+    min-width: 0;
+    width: 100%;
+  }
+}

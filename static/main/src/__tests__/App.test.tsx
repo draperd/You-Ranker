@@ -14,6 +14,7 @@ import {
   type FakeForgeClient,
   type FakeForgeClientOptions,
 } from "../test-support/fakeForgeClient";
+import type { RawIssueLink } from "../jira";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -29,7 +30,8 @@ const STATUSES = [
 const rawIssue = (
   n: number,
   statusIndex: number,
-  categoryChanged: string | null
+  categoryChanged: string | null,
+  links: RawIssueLink[] = []
 ) => ({
   id: String(10000 + n),
   key: `YR-${n}`,
@@ -37,7 +39,7 @@ const rawIssue = (
     summary: `Issue ${n}`,
     status: STATUSES[statusIndex],
     priority: { id: "2", name: "Medium" },
-    issuelinks: [],
+    issuelinks: links,
     issuetype: { name: "Story", subtask: false },
     created: "2026-01-01T10:00:00.000+0000",
     updated: "2026-01-20T10:00:00.000+0000",
@@ -176,6 +178,88 @@ describe("App", () => {
     expect(
       screen.queryByText("Pick a preset and press Run")
     ).not.toBeInTheDocument();
+    // The preview also carries the Before/After diff (no warnings here:
+    // the fixture's issues have no links).
+    expect(
+      within(screen.getByRole("list", { name: "After" })).getAllByRole(
+        "listitem"
+      )
+    ).toHaveLength(2);
+    expect(screen.queryByTestId("warnings-panel")).not.toBeInTheDocument();
+  });
+
+  it("shows the order diff and the warnings after a run", async () => {
+    const searches: Searches = [];
+    // YR-2 (Done) is blocked by YR-1 (To Do): an inversion pullBlockerUp
+    // won't resolve (it never pulls into Done), so it reaches the preview.
+    const blockedByYR1: RawIssueLink[] = [
+      {
+        id: "1",
+        type: {
+          id: "1",
+          name: "Blocks",
+          inward: "is blocked by",
+          outward: "blocks",
+        },
+        inwardIssue: { key: "YR-1", fields: { status: STATUSES[0] } },
+      },
+    ];
+    await renderApp({
+      requestJira: jiraRoutes(searches, () =>
+        json({
+          issues: [
+            rawIssue(1, 0, "2026-01-10T10:00:00.000+0000"),
+            rawIssue(2, 1, null, blockedByYR1),
+          ],
+          isLast: true,
+        })
+      ),
+    });
+    await presetLoaded("My open sprints");
+    fireEvent.click(runButton());
+    expect(
+      await screen.findByText("2 issues · 1 to move · 1 rank calls")
+    ).toBeVisible();
+
+    // The Before | After diff: the current order next to the target order.
+    const keysOf = (list: HTMLElement) =>
+      within(list)
+        .getAllByRole("listitem")
+        .map((row) => within(row).getByTestId("issue-key").textContent);
+    expect(keysOf(screen.getByRole("list", { name: "Before" }))).toEqual([
+      "YR-1",
+      "YR-2",
+    ]);
+    expect(keysOf(screen.getByRole("list", { name: "After" }))).toEqual([
+      "YR-2",
+      "YR-1",
+    ]);
+    // The moved issue (YR-2, up one place) carries its badge; YR-1 doesn't.
+    const afterList = screen.getByRole("list", { name: "After" });
+    expect(within(afterList).getByTestId("row-YR-2")).toHaveTextContent("↑1");
+    expect(within(afterList).getByTestId("row-YR-1")).not.toHaveTextContent(
+      "↑"
+    );
+    expect(screen.getAllByTestId("move-badge")).toHaveLength(1);
+    // The fake context has no siteUrl: the keys are plain text, not links.
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+
+    // The warnings panel: total and per-kind counts, the inversion's text.
+    expect(screen.getByRole("button", { name: "Warnings (1)" })).toBeVisible();
+    expect(screen.getByTestId("warnings-counts")).toHaveTextContent(
+      "Inversions 1"
+    );
+    expect(
+      screen.getByText("YR-2 is Done but blocked by YR-1 (To Do)")
+    ).toBeVisible();
+
+    // "Show moved only" filters both lists down to the moved row.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show moved only" }));
+    expect(
+      within(screen.getByRole("list", { name: "Before" })).getAllByRole(
+        "listitem"
+      )
+    ).toHaveLength(1);
   });
 
   it("runs with the settings saved in the Settings panel", async () => {

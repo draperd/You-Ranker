@@ -4,6 +4,7 @@ import RenderView from "./RenderView";
 import { createOnlineClient, ForgeClientProvider } from "./forge";
 
 import "@atlaskit/css-reset";
+import "./styles.css";
 
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("#root element not found");
