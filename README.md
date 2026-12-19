@@ -105,6 +105,7 @@ On the backlog and sprint action modals there's no refresh hook, so the result a
 | `storage:app` | Store each user's presets and settings in this app's own Forge storage. |
 | `read:board-scope.admin:jira-software` | Read a board's configuration, for the backlog action's filter. |
 | `read:sprint:jira-software` | Read a board's sprints, for the sprint action. |
+| `manage:jira-configuration` | A broad admin-level scope added in "Fix permission" (`8a55a1e`); no call in the app currently needs it — kept pending a decision. |
 
 ### It runs as the signed-in user
 
@@ -203,7 +204,7 @@ Not submitted yet — this is the list of what a Marketplace listing still needs
 - [ ] **Data residency** — none declared: all data stays in the customer's Atlassian cloud and the app's Forge storage.
 - [ ] **Support contact** — a support URL and email. Neither is defined anywhere in the repo yet (`manifest.yml` has no support or vendor entry and `package.json` has no `repository`/`bugs`), so both are set in the Marketplace listing.
 - [ ] **App icon and listing assets** — icon, banner and screenshots (the images above are a start).
-- [ ] **Scope justification** — the five scopes above, in Marketplace wording.
+- [ ] **Scope justification** — the six scopes above, in Marketplace wording (including the broad, admin-level `manage:jira-configuration`, whose justification matters for install/Marketplace review).
 - [ ] **Security questionnaire** — backend is one resolver and two operations; no egress.
 - [ ] **Version and changelog** — tag the release and write the first entry.
 

@@ -63,7 +63,7 @@ permissions:
     - storage:app
     - read:board-scope.admin:jira-software # GET /rest/agile/1.0/board/{boardId}/configuration
     - read:sprint:jira-software # GET /rest/agile/1.0/board/{boardId}/sprint
-    - manage:jira-configuration
+    - manage:jira-configuration # no current call needs it; added in "Fix permission" (8a55a1e) — see README scopes table
 
   content:
     styles:

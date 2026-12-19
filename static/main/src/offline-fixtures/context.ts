@@ -26,6 +26,7 @@ export const context = {
       "storage:app",
       "read:board-scope.admin:jira-software",
       "read:sprint:jira-software",
+      "manage:jira-configuration",
     ],
   },
 } satisfies FullContext;
