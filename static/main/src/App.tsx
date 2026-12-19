@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Button from "@atlaskit/button/new";
+import Button, { IconButton } from "@atlaskit/button/new";
+import QuestionCircleIcon from "@atlaskit/icon/core/question-circle";
 import { Box, Inline, Stack, Text } from "@atlaskit/primitives";
 import SectionMessage from "@atlaskit/section-message";
 import { ApplyControls } from "./components/ApplyControls";
+import HelpDialog from "./components/HelpDialog";
 import { LoadError } from "./components/LoadError";
 import { OrderDiff } from "./components/OrderDiff";
 import { PresetBar } from "./components/PresetBar";
@@ -195,6 +197,7 @@ function App({ context }: AppProps) {
   const [attempt, setAttempt] = useState(0);
   const actionContext = isActionContext(context);
   const [closeError, setCloseError] = useState<string | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   // StrictMode runs effects twice in dev, so ignore stale results.
   useEffect(() => {
@@ -282,6 +285,15 @@ function App({ context }: AppProps) {
   return (
     <Box testId="you-ranker-app" padding="space.250">
       <Stack space="space.250">
+        <Inline alignInline="end">
+          <IconButton
+            appearance="subtle"
+            spacing="compact"
+            icon={QuestionCircleIcon}
+            label="Help"
+            onClick={() => setHelpOpen(true)}
+          />
+        </Inline>
         <Text as="p">
           Re-rank Jira issues in one click: Done, then In Progress, then To Do,
           respecting Blocks links.
@@ -388,6 +400,7 @@ function App({ context }: AppProps) {
           </Box>
         ) : null}
       </Stack>
+      <HelpDialog isOpen={helpOpen} onClose={() => setHelpOpen(false)} />
     </Box>
   );
 }

@@ -22,6 +22,12 @@ These images are generated from the offline app against its stateful mock Jira, 
 
 ## Using it
 
+**Help** sits at the top right of every page and opens a dialog explaining
+what the app does, how to use it step by step and what each setting means;
+close it with the **Close** button, its **X** or Escape. Every setting also
+carries an inline description, so the same explanation is there while you
+change it.
+
 ### Where it opens
 
 | Entry point | Module | Header says | Covers |
@@ -58,6 +64,9 @@ Your JQL's own `ORDER BY` is replaced by `ORDER BY Rank ASC`: ranking only makes
 | **End date field** | `Due date (duedate)` | For the *Dates* order: the end date, picked from the same list. Pick *(none)* for either one to order by the other date only. Only shown when To Do order is *Dates*. |
 | **Inversions** | **Pull blockers up** | What to do when a blocker sits in a later tier than the work it blocks: *Warn*, or pull the blocker up directly above its blocked issue. |
 | **Max issues** | `5000` | Hard cap on one run, with a warning when it bites. |
+
+Each setting shows a short description of what it does underneath it, and the
+same explanation is in the in-app **Help** dialog.
 
 Done and In Progress are always ordered the same way: the issue that entered the status category earliest comes first, then priority, then current rank. The full rules — including the fallback when Jira has no `statuscategorychangedate`, and how cycles are broken — are in [docs/RANKING.md](docs/RANKING.md).
 

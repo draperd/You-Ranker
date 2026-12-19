@@ -266,7 +266,9 @@ export function SettingsPanel({
 
   const ids = {
     linkTypes: "settings-link-types",
+    linkTypesHelp: "settings-link-types-help",
     todoOrder: "settings-todo-order",
+    todoOrderHelp: "settings-todo-order-help",
     start: "settings-start-date-field",
     end: "settings-end-date-field",
     dateHelp: `${id}-date-help`,
@@ -309,6 +311,7 @@ export function SettingsPanel({
                 <Select<Option, true>
                   inputId={ids.linkTypes}
                   testId="settings-link-types"
+                  aria-describedby={ids.linkTypesHelp}
                   isMulti
                   isClearable={false}
                   isLoading={linkTypes.status === "loading"}
@@ -344,6 +347,12 @@ export function SettingsPanel({
                     No link types selected: dependencies are ignored.
                   </Text>
                 ) : null}
+                <Helper id={ids.linkTypesHelp}>
+                  Which Jira link types mean one issue must come before another.
+                  They only apply when both issues are in the result set, and
+                  more link types means more constraints; Blocks is the usual
+                  choice.
+                </Helper>
               </Stack>
 
               <Stack space="space.050">
@@ -351,6 +360,7 @@ export function SettingsPanel({
                 <Select<Option<TodoStrategy>>
                   inputId={ids.todoOrder}
                   testId="settings-todo-order"
+                  aria-describedby={ids.todoOrderHelp}
                   options={TODO_ORDER_OPTIONS}
                   value={TODO_ORDER_OPTIONS.find(
                     (o) => o.value === settings.todoStrategy
@@ -359,6 +369,13 @@ export function SettingsPanel({
                     if (option) save({ todoStrategy: option.value });
                   }}
                 />
+                <Helper id={ids.todoOrderHelp}>
+                  Keep current rank only moves what dependencies force; Priority
+                  orders by Jira priority, then rank; Dates orders by the start
+                  date, else the end date, earliest first, then rank; Created
+                  orders by when the issue entered To Do, then priority, then
+                  rank.
+                </Helper>
               </Stack>
 
               {settings.todoStrategy === "dates" ? (
@@ -439,9 +456,9 @@ export function SettingsPanel({
                     </Box>
                   ) : null}
                   <Helper id={ids.dateHelp}>
-                    The dates strategy orders To Do work by these two dates.
-                    Pick the site&apos;s date or date-time fields; None ignores
-                    that date.
+                    The Dates To Do order uses these two fields. Pick the
+                    site&apos;s date or date-time fields; None on one of them
+                    orders by the other date alone.
                   </Helper>
                 </Stack>
               ) : null}
@@ -461,7 +478,9 @@ export function SettingsPanel({
                   }}
                 />
                 <Helper id={ids.inversionsHelp}>
-                  When a blocker ranks below the work it blocks
+                  Warn reports work that started before its blocker without
+                  changing the order; Pull blockers up moves the blocker to sit
+                  just above the work it blocks, never into Done.
                 </Helper>
               </Stack>
 
@@ -492,7 +511,9 @@ export function SettingsPanel({
                     </Text>
                   ) : (
                     <Text as="p" size="small" color="color.text.subtle">
-                      The most issues one run may rank.
+                      The cap on how many issues one run ranks. A larger result
+                      set is truncated, with a &ldquo;Only the first{" "}
+                      {MAX_ISSUES_CAP} issues were ranked&rdquo; warning.
                     </Text>
                   )}
                 </Box>
