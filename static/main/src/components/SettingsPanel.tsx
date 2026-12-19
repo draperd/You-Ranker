@@ -1,4 +1,10 @@
-import { useEffect, useId, useState, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import Button from "@atlaskit/button/new";
 import { Box, Inline, Stack, Text } from "@atlaskit/primitives";
 import SectionMessage, {
@@ -7,7 +13,7 @@ import SectionMessage, {
 import Select from "@atlaskit/select";
 import Spinner from "@atlaskit/spinner";
 import Textfield from "@atlaskit/textfield";
-import type { IssueLinkType } from "../jira";
+import type { IssueLinkType, JiraFieldOption } from "../jira";
 import {
   MAX_ISSUES_CAP,
   type InversionPolicy,
@@ -42,11 +48,19 @@ export type SettingsPanelProps = {
   onChange: (settings: RankerSettings) => void;
   /** Jira's issue link types; called the first time the panel opens. */
   loadLinkTypes: () => Promise<IssueLinkType[]>;
+  /** The site's date and date-time fields, for the dates strategy. */
+  loadDateFields: () => Promise<JiraFieldOption[]>;
   /** Forgets the cached Jira metadata (status categories etc.). */
   onClearCaches: () => void;
   /** Disables the panel (e.g. while an apply is in flight). */
   disabled?: boolean;
 };
+
+type DateFieldsState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "ready"; options: JiraFieldOption[] }
+  | { status: "failed"; detail: string };
 
 type LinkTypesState =
   | { status: "idle" }
@@ -65,14 +79,32 @@ export function parseMaxIssues(text: string): number | null {
   return Number.isInteger(n) && n >= 1 && n <= MAX_ISSUES_CAP ? n : null;
 }
 
-/** A date field id from the field's text: blank means none. */
-const dateFieldOf = (text: string) => {
-  const trimmed = text.trim();
-  return trimmed === "" ? null : trimmed;
-};
-
 const onEnter = (commit: () => void) => (event: KeyboardEvent) => {
   if (event.key === "Enter") commit();
+};
+
+/** An option of a date field select: `null` means "ignore that date". */
+type DateFieldOption = { label: string; value: string | null };
+
+/**
+ * The date field options, always with "None" first. A saved id the site no
+ * longer has is kept, so picking another one is a deliberate change.
+ */
+const dateFieldOptions = (
+  saved: string | null,
+  options: JiraFieldOption[]
+): DateFieldOption[] => {
+  const list: DateFieldOption[] = [
+    { label: "None", value: null },
+    ...options.map((f) => ({ label: `${f.name} (${f.id})`, value: f.id })),
+  ];
+  if (saved !== null && !options.some((f) => f.id === saved)) {
+    list.splice(1, 0, {
+      label: `${saved} (not found on this site)`,
+      value: saved,
+    });
+  }
+  return list;
 };
 
 function FieldLabel({
@@ -105,6 +137,7 @@ export function SettingsPanel({
   settings,
   onChange,
   loadLinkTypes,
+  loadDateFields,
   onClearCaches,
   disabled = false,
 }: SettingsPanelProps) {
@@ -113,23 +146,16 @@ export function SettingsPanel({
   const [linkTypes, setLinkTypes] = useState<LinkTypesState>({
     status: "idle",
   });
+  const [dateFields, setDateFields] = useState<DateFieldsState>({
+    status: "idle",
+  });
   const [saveError, setSaveError] = useState<string | null>(null);
   const [cachesCleared, setCachesCleared] = useState(false);
 
-  const [startDraft, setStartDraft] = useState(
-    settings.todoStartDateField ?? ""
-  );
-  const [endDraft, setEndDraft] = useState(settings.todoEndDateField ?? "");
   const [maxDraft, setMaxDraft] = useState(String(settings.maxIssues));
   const [maxError, setMaxError] = useState(false);
 
-  // Keep the drafts in step with settings changed elsewhere (e.g. a reset).
-  useEffect(() => {
-    setStartDraft(settings.todoStartDateField ?? "");
-  }, [settings.todoStartDateField]);
-  useEffect(() => {
-    setEndDraft(settings.todoEndDateField ?? "");
-  }, [settings.todoEndDateField]);
+  // Keep the draft in step with settings changed elsewhere (e.g. a reset).
   useEffect(() => {
     setMaxDraft(String(settings.maxIssues));
     setMaxError(false);
@@ -145,8 +171,36 @@ export function SettingsPanel({
     );
   };
 
+  const fetchDateFields = useCallback(() => {
+    setDateFields({ status: "loading" });
+    loadDateFields().then(
+      (options) => setDateFields({ status: "ready", options }),
+      (error: unknown) =>
+        setDateFields({ status: "failed", detail: messageOf(error) })
+    );
+  }, [loadDateFields]);
+
+  // The date fields are needed only for the dates strategy, so they load on
+  // the panel's first open (and if the strategy becomes dates while open).
+  useEffect(() => {
+    if (
+      expanded &&
+      settings.todoStrategy === "dates" &&
+      dateFields.status === "idle"
+    ) {
+      fetchDateFields();
+    }
+  }, [expanded, settings.todoStrategy, dateFields.status, fetchDateFields]);
+
   const toggle = () => {
     if (!expanded && linkTypes.status === "idle") fetchLinkTypes();
+    if (
+      !expanded &&
+      settings.todoStrategy === "dates" &&
+      dateFields.status === "idle"
+    ) {
+      fetchDateFields();
+    }
     setExpanded(!expanded);
   };
 
@@ -164,32 +218,12 @@ export function SettingsPanel({
     store.reset().then(
       (defaults) => {
         setSaveError(null);
-        setStartDraft(defaults.todoStartDateField ?? "");
-        setEndDraft(defaults.todoEndDateField ?? "");
         setMaxDraft(String(defaults.maxIssues));
         setMaxError(false);
         onChange(defaults);
       },
       (error: unknown) => setSaveError(messageOf(error))
     );
-  };
-
-  const commitStart = () => {
-    const next = dateFieldOf(startDraft);
-    if (next === settings.todoStartDateField) {
-      setStartDraft(next ?? "");
-    } else {
-      save({ todoStartDateField: next });
-    }
-  };
-
-  const commitEnd = () => {
-    const next = dateFieldOf(endDraft);
-    if (next === settings.todoEndDateField) {
-      setEndDraft(next ?? "");
-    } else {
-      save({ todoEndDateField: next });
-    }
   };
 
   const commitMax = () => {
@@ -219,6 +253,16 @@ export function SettingsPanel({
     label: name,
     value: name,
   }));
+
+  // The site's fields once they're known; while loading or after a failure
+  // the selects still offer None and any saved id, which is the honest state.
+  const readyOptions = dateFields.status === "ready" ? dateFields.options : [];
+  const startOptions = dateFieldOptions(
+    settings.todoStartDateField,
+    readyOptions
+  );
+  const endOptions = dateFieldOptions(settings.todoEndDateField, readyOptions);
+  const dateFieldsLoading = dateFields.status === "loading";
 
   const ids = {
     linkTypes: "settings-link-types",
@@ -323,33 +367,81 @@ export function SettingsPanel({
                     <FieldLabel htmlFor={ids.start}>
                       Start date field
                     </FieldLabel>
-                    <Textfield
-                      id={ids.start}
+                    <Select<DateFieldOption>
+                      inputId={ids.start}
                       testId="settings-start-date-field"
                       aria-describedby={ids.dateHelp}
-                      placeholder="customfield_10015"
-                      value={startDraft}
-                      onChange={(e) => setStartDraft(e.currentTarget.value)}
-                      onBlur={commitStart}
-                      onKeyDown={onEnter(commitStart)}
+                      isSearchable
+                      isLoading={dateFieldsLoading}
+                      isDisabled={disabled || dateFieldsLoading}
+                      options={startOptions}
+                      value={
+                        startOptions.find(
+                          (o) => o.value === settings.todoStartDateField
+                        ) ?? null
+                      }
+                      onChange={(option) => {
+                        const next = option?.value ?? null;
+                        if (next !== settings.todoStartDateField) {
+                          save({ todoStartDateField: next });
+                        }
+                      }}
                     />
                   </Stack>
                   <Stack space="space.050">
                     <FieldLabel htmlFor={ids.end}>End date field</FieldLabel>
-                    <Textfield
-                      id={ids.end}
+                    <Select<DateFieldOption>
+                      inputId={ids.end}
                       testId="settings-end-date-field"
                       aria-describedby={ids.dateHelp}
-                      placeholder="duedate"
-                      value={endDraft}
-                      onChange={(e) => setEndDraft(e.currentTarget.value)}
-                      onBlur={commitEnd}
-                      onKeyDown={onEnter(commitEnd)}
+                      isSearchable
+                      isLoading={dateFieldsLoading}
+                      isDisabled={disabled || dateFieldsLoading}
+                      options={endOptions}
+                      value={
+                        endOptions.find(
+                          (o) => o.value === settings.todoEndDateField
+                        ) ?? null
+                      }
+                      onChange={(option) => {
+                        const next = option?.value ?? null;
+                        if (next !== settings.todoEndDateField) {
+                          save({ todoEndDateField: next });
+                        }
+                      }}
                     />
                   </Stack>
+                  {dateFieldsLoading ? (
+                    <Inline space="space.100" alignBlock="center">
+                      <Spinner size="small" />
+                      <Text color="color.text.subtle">
+                        Loading date fields…
+                      </Text>
+                    </Inline>
+                  ) : null}
+                  {dateFields.status === "failed" ? (
+                    <Box role="alert" testId="settings-date-fields-error">
+                      <SectionMessage
+                        appearance="warning"
+                        title="Couldn't load the date fields"
+                        actions={
+                          <SectionMessageAction onClick={fetchDateFields}>
+                            Retry
+                          </SectionMessageAction>
+                        }
+                      >
+                        <p>{dateFields.detail}</p>
+                        <p>
+                          Pick None to ignore that date, or retry to choose a
+                          field.
+                        </p>
+                      </SectionMessage>
+                    </Box>
+                  ) : null}
                   <Helper id={ids.dateHelp}>
-                    Jira field ids, e.g. customfield_10015 or duedate. Leave one
-                    blank to order by the other date only.
+                    The dates strategy orders To Do work by these two dates.
+                    Pick the site&apos;s date or date-time fields; None ignores
+                    that date.
                   </Helper>
                 </Stack>
               ) : null}

@@ -260,6 +260,8 @@ function App({ context }: AppProps) {
   // rejects where the view isn't closable (a top-level page, e.g. the offline
   // harness's top frame), so a failure is shown rather than swallowed.
   // Docs: https://developer.atlassian.com/platform/forge/custom-ui-bridge/view/
+  const loadDateFields = useCallback(() => jira.getFields(), [jira]);
+
   const closeModal = useCallback(() => {
     void (async () => {
       try {
@@ -334,6 +336,7 @@ function App({ context }: AppProps) {
               setSetup((s) => (s.status === "ready" ? { ...s, settings } : s))
             }
             loadLinkTypes={() => jira.getIssueLinkTypes()}
+            loadDateFields={loadDateFields}
             disabled={applyBusy}
             onClearCaches={() => {
               storage.statusCategories.clear();

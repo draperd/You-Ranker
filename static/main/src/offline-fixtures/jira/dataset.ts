@@ -43,6 +43,21 @@ export interface MockLinkType {
   outward: string;
 }
 
+/** A field from `GET /rest/api/3/field`: the Settings panel's date fields. */
+export interface MockField {
+  id: string;
+  key?: string;
+  name: string;
+  custom: boolean;
+  schema: {
+    type: string;
+    items?: string;
+    custom?: string;
+    customId?: number;
+    system?: string;
+  };
+}
+
 export interface MockProject {
   id: string;
   key: string;
@@ -140,6 +155,8 @@ export interface MockDataset {
   priorities: MockPriority[];
   issueTypes: MockIssueType[];
   linkTypes: MockLinkType[];
+  /** Site fields, as `/rest/api/3/field` answers them; only some are dates. */
+  fields: MockField[];
   /** In key order (YR-1.., OPS-1..), not rank order: see INITIAL_RANK. */
   issues: MockIssue[];
   /** Change histories by issue id, oldest first. */
@@ -215,6 +232,60 @@ const LINK_TYPES = {
     outward: "relates to",
   },
 } satisfies Record<string, MockLinkType>;
+
+const FIELDS: MockField[] = [
+  {
+    id: "customfield_10015",
+    key: "customfield_10015",
+    name: "Target start",
+    custom: true,
+    schema: {
+      type: "date",
+      custom: "com.atlassian.jira.plugin.system.customfieldtypes:datepicker",
+      customId: 10015,
+    },
+  },
+  {
+    id: "customfield_10016",
+    key: "customfield_10016",
+    name: "Target end",
+    custom: true,
+    schema: {
+      type: "date",
+      custom: "com.atlassian.jira.plugin.system.customfieldtypes:datepicker",
+      customId: 10016,
+    },
+  },
+  {
+    id: "duedate",
+    key: "duedate",
+    name: "Due date",
+    custom: false,
+    schema: { type: "date", system: "duedate" },
+  },
+  {
+    id: "created",
+    key: "created",
+    name: "Created",
+    custom: false,
+    schema: { type: "datetime", system: "created" },
+  },
+  // Not dates: the client filters these out, which the tests rely on.
+  {
+    id: "customfield_10002",
+    key: "customfield_10002",
+    name: "Story Points",
+    custom: true,
+    schema: { type: "number", customId: 10002 },
+  },
+  {
+    id: "labels",
+    key: "labels",
+    name: "Labels",
+    custom: false,
+    schema: { type: "array", items: "string", system: "labels" },
+  },
+];
 
 const PROJECTS: MockProject[] = [
   { id: "10000", key: "YR", name: "You Ranker" },
@@ -505,6 +576,7 @@ export function buildDataset(): MockDataset {
     priorities: PRIORITIES,
     issueTypes: Object.values(ISSUE_TYPES),
     linkTypes: Object.values(LINK_TYPES),
+    fields: FIELDS.map((f) => ({ ...f, schema: { ...f.schema } })),
     issues,
     changelogs,
   };

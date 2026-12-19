@@ -283,7 +283,7 @@ describe("search", () => {
 });
 
 describe("metadata", () => {
-  it("serves statuses, priorities and link types", async () => {
+  it("serves statuses, priorities, link types and fields", async () => {
     const statuses = await jira.getStatuses();
     expect([...statuses.values()]).toEqual([
       { name: "To Do", categoryKey: "new" },
@@ -307,6 +307,12 @@ describe("metadata", () => {
         inward: "relates to",
         outward: "relates to",
       },
+    ]);
+    expect(await jira.getFields()).toEqual([
+      { id: "created", name: "Created", type: "datetime" },
+      { id: "duedate", name: "Due date", type: "date" },
+      { id: "customfield_10016", name: "Target end", type: "date" },
+      { id: "customfield_10015", name: "Target start", type: "date" },
     ]);
     const plain = await raw("/rest/api/3/priority", "GET");
     expect((plain.body as { name: string }[]).map((p) => p.name)).toEqual([

@@ -90,8 +90,10 @@ reorder To Do work at all.
 
 `dates` reads whatever fields the **To Do start / end date** settings name;
 the default end date is Jira's due date and no start date is set, so out of
-the box the order is "earliest due date first, undated issues last". Empty
-dates never win: a null sorts after every real date.
+the box the order is "earliest due date first, undated issues last". The two
+fields are chosen in Settings from the site's date and date-time fields (they
+are stored as plain field ids). Empty dates never win: a null sorts after
+every real date.
 
 `created` uses the category-entry machinery above, so "entered To Do" means
 the move *out of* Done or In Progress — not the issue's creation — whenever

@@ -3,7 +3,9 @@ import { expect, gotoApp, test, waitForApp } from "./fixtures";
 
 // The Settings panel against the offline mock Jira: the settings are saved in
 // the harness's KVS fake, so they survive a reload, and Run uses them. The
-// auto fixture fails the test on any console error or unmocked route.
+// date fields are chosen from the mock's own fields (`customfield_10015`,
+// `duedate`, ...), so no live site is needed. The auto fixture fails the test
+// on any console error or unmocked route.
 
 async function openSettings(page: Page) {
   const toggle = page.getByRole("button", { name: "Settings" });
@@ -57,6 +59,22 @@ test("edits the settings, keeps them across a reload and runs with them", async 
     page.getByTestId("settings-inversions-select--control")
   ).toContainText("Warn");
   await expect(linkTypes).toContainText("Blocks");
+
+  // Back to Dates: the date fields are picks over the site's date fields.
+  await choose(page, "To Do order", "Dates");
+  const startField = page.getByTestId(
+    "settings-start-date-field-select--control"
+  );
+  await expect(startField).toContainText("None");
+  await choose(page, "Start date field", "Target start (customfield_10015)");
+  await expect(startField).toContainText("Target start (customfield_10015)");
+
+  await page.reload();
+  await waitForApp(page);
+  await openSettings(page);
+  await expect(
+    page.getByTestId("settings-start-date-field-select--control")
+  ).toContainText("Target start (customfield_10015)");
 
   await page.getByRole("button", { name: "Run" }).click();
   await expect(page.getByTestId("preview-summary")).toHaveText(

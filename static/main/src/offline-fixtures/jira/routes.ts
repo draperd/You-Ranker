@@ -392,6 +392,12 @@ export function createMockJiraRoutes({
       handler: () => ({ issueLinkTypes: data().linkTypes }),
     },
     {
+      // GET /rest/api/3/field: the site's fields, so the Settings panel can
+      // offer the date ones (the client keeps only date/datetime schemas).
+      path: "/rest/api/3/field",
+      handler: () => data().fields,
+    },
+    {
       method: "POST",
       path: "/rest/api/3/changelog/bulkfetch",
       handler: ({ body }) => bulkfetch(body),

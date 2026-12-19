@@ -54,8 +54,8 @@ Your JQL's own `ORDER BY` is replaced by `ORDER BY Rank ASC`: ranking only makes
 | --- | --- | --- |
 | **Link types** | `Blocks` | Which Jira link types are treated as "A must come before B". Every other type is ignored. |
 | **To Do order** | **Dates** | How the To Do tier is ordered: *Keep current rank*, *Priority*, *Dates* (start date, else due date, earliest first, undated last) or *Created* (when it entered To Do). |
-| **Start date field** | *(none)* | For the *Dates* order: the Jira field id of the start date, e.g. `customfield_10015`. Blank means "no start date". Field ids differ per site, so it starts unset. Only shown when To Do order is *Dates*. |
-| **End date field** | `duedate` | For the *Dates* order: the Jira field id of the end date. Leave one of the two blank to order by the other date only. Only shown when To Do order is *Dates*. |
+| **Start date field** | *(none)* | For the *Dates* order: the start date, picked from the site's own date and date-time fields and shown as `Name (customfield_10015)`. *(none)* means "no start date". Field ids differ per site, so it starts unset. Only shown when To Do order is *Dates*. |
+| **End date field** | `Due date (duedate)` | For the *Dates* order: the end date, picked from the same list. Pick *(none)* for either one to order by the other date only. Only shown when To Do order is *Dates*. |
 | **Inversions** | **Pull blockers up** | What to do when a blocker sits in a later tier than the work it blocks: *Warn*, or pull the blocker up directly above its blocked issue. |
 | **Max issues** | `5000` | Hard cap on one run, with a warning when it bites. |
 
