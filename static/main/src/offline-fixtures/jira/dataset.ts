@@ -1,9 +1,10 @@
 import type { RawIssueFields } from "../../jira";
 
 // The offline mock Jira's fixed dataset (docs/OFFLINE_MODE.md "Offline mock
-// Jira"): two projects, two sprints, six statuses over the three categories,
-// five priorities, two link types and 40 issues covering the dependency
-// shapes the ranker must handle. Deterministic: fixed dates, no Date.now().
+// Jira"): two projects, two sprints, one board with a saved filter, six
+// statuses over the three categories, five priorities, two link types and 40
+// issues covering the dependency shapes the ranker must handle.
+// Deterministic: fixed dates, no Date.now().
 
 export type MockCategoryKey = "new" | "indeterminate" | "done";
 
@@ -53,6 +54,22 @@ export interface MockSprint {
   name: string;
   state: "active" | "future" | "closed";
   originBoardId: number;
+}
+
+/** A saved filter: what its `filter = <id>` JQL field matches. */
+export interface MockFilter {
+  id: number;
+  name: string;
+  projectKeys: string[];
+}
+
+/** An agile board, as `/rest/agile/1.0/board/{id}/configuration` answers it. */
+export interface MockBoard {
+  id: number;
+  name: string;
+  type: "scrum" | "kanban" | "simple";
+  /** The saved filter the board ranks by; null for a simple board. */
+  filterId: number | null;
 }
 
 /** The nested issue Jira puts in `issuelinks[].inwardIssue/outwardIssue`. */
@@ -117,6 +134,8 @@ export interface MockChangeHistory {
 export interface MockDataset {
   projects: MockProject[];
   sprints: MockSprint[];
+  boards: MockBoard[];
+  filters: MockFilter[];
   statuses: MockStatus[];
   priorities: MockPriority[];
   issueTypes: MockIssueType[];
@@ -205,6 +224,18 @@ const PROJECTS: MockProject[] = [
 const SPRINTS: MockSprint[] = [
   { id: 1, name: "YR Sprint 1", state: "active", originBoardId: 1 },
   { id: 2, name: "YR Sprint 2", state: "future", originBoardId: 1 },
+];
+
+// The board the backlog/sprint actions are emulated on (Y08): board 1 is a
+// scrum board ranking by filter 10001 (project YR); board 2 is a simple board
+// with no filter, so the app's "board has no filter" fallback is reachable.
+const BOARDS: MockBoard[] = [
+  { id: 1, name: "YR board", type: "scrum", filterId: 10001 },
+  { id: 2, name: "OPS simple board", type: "simple", filterId: null },
+];
+
+const FILTERS: MockFilter[] = [
+  { id: 10001, name: "YR issues", projectKeys: ["YR"] },
 ];
 
 type IssueSpec = [
@@ -468,6 +499,8 @@ export function buildDataset(): MockDataset {
   return {
     projects: PROJECTS.map((p) => ({ ...p })),
     sprints: SPRINTS.map((s) => ({ ...s })),
+    boards: BOARDS.map((b) => ({ ...b })),
+    filters: FILTERS.map((f) => ({ ...f, projectKeys: [...f.projectKeys] })),
     statuses: Object.values(STATUSES),
     priorities: PRIORITIES,
     issueTypes: Object.values(ISSUE_TYPES),

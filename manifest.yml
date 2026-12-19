@@ -12,6 +12,35 @@ modules:
       resolver:
         function: resolver
       title: You Ranker
+  # The backlog's and a sprint card's more-actions (•••) entries (Y08): the
+  # modal ranks by the board and sprint the user was looking at. Both modules
+  # are GA, support Custom UI (`resource` + `resolver`) and render in a modal
+  # by default (`actionType` defaults to 'modal'); `xlarge` because the
+  # Before/After diff needs the room.
+  # - https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-backlog-action/
+  #   Context: type, project.id/key/type, board.id/type (simple|scrum|kanban),
+  #   location (the full host-page URL).
+  # - https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-sprint-action/
+  #   The backlog action's context plus sprint.id and sprint.state
+  #   (active|future).
+  # Neither module's view is refreshable (view.refresh() is documented for the
+  # issue action, activity, glance, context and panel only), so after an apply
+  # the modal asks the user to close it and refresh the backlog:
+  # https://developer.atlassian.com/platform/forge/custom-ui-bridge/view/
+  jira:backlogAction:
+    - key: you-ranker-backlog-action
+      resource: main
+      resolver:
+        function: resolver
+      title: Re-rank with You Ranker
+      viewportSize: xlarge
+  jira:sprintAction:
+    - key: you-ranker-sprint-action
+      resource: main
+      resolver:
+        function: resolver
+      title: Re-rank with You Ranker
+      viewportSize: xlarge
   function:
     - key: resolver
       handler: index.handler
@@ -22,10 +51,18 @@ resources:
       port: 3000
 
 permissions:
+  # The two agile GETs the backlog/sprint actions make need their own JSW
+  # scopes: read:board-scope.admin:jira-software for the board's configuration
+  # and read:sprint:jira-software for its sprints. A user without board-config
+  # permission still can't read the configuration even with the scope, so the
+  # UI falls back to its project JQL there:
+  # https://developer.atlassian.com/platform/forge/manifest-reference/scopes-product-jsw/
   scopes:
     - read:jira-work
     - write:jira-work
     - storage:app
+    - read:board-scope.admin:jira-software # GET /rest/agile/1.0/board/{boardId}/configuration
+    - read:sprint:jira-software # GET /rest/agile/1.0/board/{boardId}/sprint
 
   content:
     styles:

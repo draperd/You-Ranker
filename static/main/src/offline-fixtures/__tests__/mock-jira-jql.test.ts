@@ -105,6 +105,21 @@ describe("parseJql", () => {
     expect(keys("project not in (yr)")).toHaveLength(12);
   });
 
+  it("filters by a saved filter's project set, by filter id", () => {
+    // Filter 10001 covers project YR (dataset.ts).
+    expect(keys("filter = 10001")).toEqual(keys("project = YR"));
+    expect(keys("filter = 10001")).toHaveLength(28);
+    expect(keys("filter != 10001")).toEqual(keys("project = OPS"));
+    expect(keys("filter in (10001)")).toHaveLength(28);
+    expect(keys("filter not in (10001)")).toHaveLength(12);
+    expect(errorOf("filter = 99999")).toBe(
+      "The value '99999' does not exist for the field 'filter'."
+    );
+    expect(errorOf("filter ~ 10001")).toBe(
+      "The operator '~' is not supported by the 'filter' field."
+    );
+  });
+
   it("filters by sprint", () => {
     expect(keys("sprint in openSprints()")).toHaveLength(19);
     expect(keys("sprint = 2")).toHaveLength(9);

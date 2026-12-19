@@ -62,6 +62,8 @@ describe("getContext", () => {
       "read:jira-work",
       "write:jira-work",
       "storage:app",
+      "read:board-scope.admin:jira-software",
+      "read:sprint:jira-software",
     ]);
     expect(context.permissions.scopes).toEqual(manifestScopes());
   });

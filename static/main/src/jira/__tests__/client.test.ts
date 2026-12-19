@@ -1,6 +1,6 @@
 import type { RequestJira } from "../../forge";
 import { createJiraApi, DEFAULT_FIELDS } from "../client";
-import { JiraApiError } from "../errors";
+import { JiraApiError, NoBoardFilterError } from "../errors";
 import type { RawIssue } from "../types";
 
 type Reply = { status: number; body?: unknown; headers?: HeadersInit };
@@ -578,6 +578,135 @@ describe("bulkFetchStatusChangelogs", () => {
       path: "/rest/api/3/changelog/bulkfetch",
       message: "forbidden",
     });
+  });
+});
+
+describe("getBoardConfiguration", () => {
+  it("returns the board's filter id", async () => {
+    const { fn, requestJira } = fakeJira({
+      status: 200,
+      body: {
+        id: 1,
+        name: "YR board",
+        type: "scrum",
+        filter: { id: "10001", name: "YR filter" },
+      },
+    });
+    expect(await createJiraApi(requestJira).getBoardConfiguration(1)).toEqual({
+      id: 1,
+      name: "YR board",
+      type: "scrum",
+      filterId: "10001",
+    });
+    const { path, init } = call(fn, 0);
+    expect(path).toBe("/rest/agile/1.0/board/1/configuration");
+    expect(init.method ?? "GET").toBe("GET");
+  });
+
+  it("accepts a numeric filter id and a string board id", async () => {
+    const { fn, requestJira } = fakeJira({
+      status: 200,
+      body: { filter: { id: 10001 } },
+    });
+    expect(
+      await createJiraApi(requestJira).getBoardConfiguration("42")
+    ).toEqual({ id: null, name: null, type: null, filterId: "10001" });
+    expect(call(fn, 0).path).toBe("/rest/agile/1.0/board/42/configuration");
+  });
+
+  it("throws NoBoardFilterError when the board has no filter", async () => {
+    // A simple board answers without a filter, and `filter: null` for one.
+    for (const body of [
+      { id: 2, type: "simple" },
+      { id: 2, filter: null },
+    ]) {
+      const { requestJira } = fakeJira({ status: 200, body });
+      await expect(
+        createJiraApi(requestJira).getBoardConfiguration(2)
+      ).rejects.toMatchObject({ name: "NoBoardFilterError", boardId: "2" });
+    }
+    const emptyId = fakeJira({ status: 200, body: { filter: { id: "" } } });
+    await expect(
+      createJiraApi(emptyId.requestJira).getBoardConfiguration(2)
+    ).rejects.toBeInstanceOf(NoBoardFilterError);
+  });
+
+  it("throws a JiraApiError on failure", async () => {
+    const { requestJira } = fakeJira({
+      status: 403,
+      body: { errorMessages: ["no board permission"] },
+    });
+    await expect(
+      createJiraApi(requestJira).getBoardConfiguration(1)
+    ).rejects.toMatchObject({
+      status: 403,
+      path: "/rest/agile/1.0/board/1/configuration",
+      message: "no board permission",
+    });
+  });
+});
+
+describe("getActiveBoardSprints", () => {
+  it("asks for the board's active sprints", async () => {
+    const { fn, requestJira } = fakeJira({
+      status: 200,
+      body: {
+        values: [
+          { id: 1, name: "YR Sprint 1", state: "active", originBoardId: 1 },
+        ],
+        startAt: 0,
+        maxResults: 50,
+        total: 1,
+        isLast: true,
+      },
+    });
+    expect(await createJiraApi(requestJira).getActiveBoardSprints(1)).toEqual([
+      { id: 1, name: "YR Sprint 1" },
+    ]);
+    expect(call(fn, 0).path).toBe(
+      "/rest/agile/1.0/board/1/sprint?state=active&startAt=0&maxResults=50"
+    );
+  });
+
+  it("pages through the sprints", async () => {
+    const { fn, requestJira } = fakeJira(
+      {
+        status: 200,
+        body: { values: [{ id: 1 }, { id: 2, name: "Two" }], isLast: false },
+      },
+      {
+        status: 200,
+        body: { values: [{ id: 3, name: "Three" }], isLast: true },
+      }
+    );
+    expect(await createJiraApi(requestJira).getActiveBoardSprints(1)).toEqual([
+      { id: 1 },
+      { id: 2, name: "Two" },
+      { id: 3, name: "Three" },
+    ]);
+    expect(call(fn, 1).path).toBe(
+      "/rest/agile/1.0/board/1/sprint?state=active&startAt=2&maxResults=50"
+    );
+  });
+
+  it("returns nothing when the board has no active sprint", async () => {
+    const { requestJira } = fakeJira({
+      status: 200,
+      body: { values: [], isLast: true },
+    });
+    expect(await createJiraApi(requestJira).getActiveBoardSprints(2)).toEqual(
+      []
+    );
+  });
+
+  it("throws a JiraApiError on failure", async () => {
+    const { requestJira } = fakeJira({
+      status: 404,
+      body: { errorMessages: ["no such board"] },
+    });
+    await expect(
+      createJiraApi(requestJira).getActiveBoardSprints(9)
+    ).rejects.toMatchObject({ status: 404, message: "no such board" });
   });
 });
 

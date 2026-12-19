@@ -175,6 +175,14 @@ export function fakeJira({
       vi.fn(async () => {
         throw new Error("rankIssues must not be called");
       }),
+    // The board endpoints (Y08) aren't used by the ranker's flows; the
+    // context-preset tests build their own fakes.
+    getBoardConfiguration: vi.fn(async () => {
+      throw new Error("getBoardConfiguration must not be called");
+    }),
+    getActiveBoardSprints: vi.fn(async () => {
+      throw new Error("getActiveBoardSprints must not be called");
+    }),
   } satisfies JiraApi;
 }
 

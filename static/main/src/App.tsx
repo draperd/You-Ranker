@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Heading from "@atlaskit/heading";
-import { Box, Stack, Text } from "@atlaskit/primitives";
+import Button from "@atlaskit/button/new";
+import { Box, Inline, Stack, Text } from "@atlaskit/primitives";
 import SectionMessage from "@atlaskit/section-message";
 import { ApplyControls } from "./components/ApplyControls";
 import { LoadError } from "./components/LoadError";
@@ -11,24 +12,57 @@ import { SettingsPanel } from "./components/SettingsPanel";
 import { WarningsPanel } from "./components/WarningsPanel";
 import { useForgeClient, type FullContext } from "./forge";
 import {
+  BACKLOG_ACTION_TYPE,
+  SPRINT_ACTION_TYPE,
+  backlogActionPresets,
   createUndoSnapshotStore,
   sameIssueSet,
   sessionBackend,
+  sprintActionPreset,
   useApply,
   useAppStorage,
   useJiraApi,
   useRanker,
+  type BoardApi,
   type PreviewRef,
   type RankerState,
 } from "./ranker";
 import type { Preset, RankerSettings } from "./storage";
 
+/** Whether this module is one of the backlog/sprint action modals (Y08). */
+export function isActionContext(context: FullContext): boolean {
+  const type = context.extension.type;
+  return type === BACKLOG_ACTION_TYPE || type === SPRINT_ACTION_TYPE;
+}
+
+/**
+ * The transient presets this page starts with: the sprint action ranks the
+ * sprint it was opened on, the backlog action the board's backlog. Both read
+ * the extension context; only the backlog one calls Jira (its board filter
+ * and active sprint), and it falls back with a notice rather than failing.
+ */
+async function loadContextPresets(
+  context: FullContext,
+  jira: BoardApi
+): Promise<{ presets: Preset[]; notice: string | null }> {
+  const type = context.extension.type;
+  if (type === SPRINT_ACTION_TYPE) {
+    const preset = sprintActionPreset(context);
+    return { presets: preset === null ? [] : [preset], notice: null };
+  }
+  if (type === BACKLOG_ACTION_TYPE) return backlogActionPresets(context, jira);
+  return { presets: [], notice: null };
+}
+
 /**
  * Which issues the ranker works on, for the page it was opened from: the
- * project page names its project, the global page covers every project.
+ * project page names its project, the global page covers every project, and
+ * the backlog/sprint actions name their entry point.
  */
 export function scopeLabel(context: FullContext): string {
   const { extension } = context;
+  if (extension.type === BACKLOG_ACTION_TYPE) return "Board backlog";
+  if (extension.type === SPRINT_ACTION_TYPE) return "Sprint";
   if (extension.type === "jira:projectPage") {
     const project: unknown = extension.project;
     if (typeof project === "object" && project !== null && "key" in project) {
@@ -50,6 +84,10 @@ type Setup =
   | {
       status: "ready";
       presets: Preset[];
+      /** The transient, context-driven presets (empty outside the actions). */
+      contextPresets: Preset[];
+      /** Set when a context preset had to fall back. */
+      contextNotice: string | null;
       selectedId: string | null;
       settings: RankerSettings;
     }
@@ -61,6 +99,7 @@ function RunResult({
   onApply,
   undo,
   applyBusy,
+  defaultMovedOnly = false,
 }: {
   state: RankerState;
   siteUrl?: string;
@@ -68,6 +107,8 @@ function RunResult({
   undo: { sameSet: boolean; onUndo: (preview: PreviewRef) => void } | null;
   /** True while an apply/undo flow is in flight: the actions are disabled. */
   applyBusy: boolean;
+  /** The action modals start with the diff filtered to the moved issues. */
+  defaultMovedOnly?: boolean;
 }) {
   switch (state.status) {
     case "idle":
@@ -100,6 +141,7 @@ function RunResult({
             before={state.model.before}
             after={state.model.after}
             siteUrl={siteUrl}
+            defaultMovedOnly={defaultMovedOnly}
           />
         </>
       );
@@ -152,6 +194,8 @@ function App({ context }: AppProps) {
 
   const [setup, setSetup] = useState<Setup>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const actionContext = isActionContext(context);
+  const [closeError, setCloseError] = useState<string | null>(null);
 
   // StrictMode runs effects twice in dev, so ignore stale results.
   useEffect(() => {
@@ -161,10 +205,23 @@ function App({ context }: AppProps) {
       const presets = await storage.presets.list();
       const lastUsedId = await storage.presets.getLastUsedId();
       const settings = await storage.settings.get();
+      // In the action modals the context's preset wins over the last-used
+      // one; outside them this is empty and costs no Jira call.
+      const contextDriven = await loadContextPresets(context, jira);
       const selected =
-        presets.find((p) => p.id === lastUsedId) ?? presets[0] ?? null;
+        contextDriven.presets[0] ??
+        presets.find((p) => p.id === lastUsedId) ??
+        presets[0] ??
+        null;
       const selectedId = selected?.id ?? null;
-      return { status: "ready", presets, selectedId, settings } as const;
+      return {
+        status: "ready",
+        presets,
+        contextPresets: contextDriven.presets,
+        contextNotice: contextDriven.notice,
+        selectedId,
+        settings,
+      } as const;
     })().then(
       (ready) => {
         if (!ignore) setSetup(ready);
@@ -181,7 +238,7 @@ function App({ context }: AppProps) {
     return () => {
       ignore = true;
     };
-  }, [storage, attempt]);
+  }, [storage, attempt, context, jira]);
 
   const ready = setup.status === "ready" ? setup : null;
   const preview = state.status === "preview" ? state : null;
@@ -199,6 +256,28 @@ function App({ context }: AppProps) {
     if (preview !== null) void apply(preview);
   }, [apply, preview]);
 
+  // The action modals are their own dialog, outside the Jira page's own
+  // Close affordances, so they carry one. view.close() takes no payload and
+  // rejects where the view isn't closable (a top-level page, e.g. the offline
+  // harness's top frame), so a failure is shown rather than swallowed.
+  // Docs: https://developer.atlassian.com/platform/forge/custom-ui-bridge/view/
+  const closeModal = useCallback(() => {
+    void (async () => {
+      try {
+        await forgeClient.view.close();
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        setCloseError(detail);
+        forgeClient.showFlag({
+          id: "you-ranker-close-failed",
+          title: "Couldn't close the dialog",
+          description: `${detail} Close it from Jira instead.`,
+          type: "error",
+        });
+      }
+    })();
+  }, [forgeClient]);
+
   return (
     <Box padding="space.250">
       <Stack space="space.250">
@@ -210,6 +289,18 @@ function App({ context }: AppProps) {
         <Text as="p" weight="semibold">
           {scopeLabel(context)}
         </Text>
+        {actionContext ? (
+          <Inline space="space.100" alignBlock="center">
+            <Button testId="close-button" onClick={closeModal}>
+              Close
+            </Button>
+            {closeError === null ? null : (
+              <Text as="p" color="color.text.danger" testId="close-error">
+                Couldn&apos;t close the dialog: {closeError}
+              </Text>
+            )}
+          </Inline>
+        ) : null}
         {setup.status === "failed" ? (
           <LoadError
             message="Couldn't load your presets"
@@ -226,6 +317,8 @@ function App({ context }: AppProps) {
             store={storage.presets}
             initialPresets={ready.presets}
             initialSelectedId={ready.selectedId}
+            contextPresets={ready.contextPresets}
+            contextNotice={ready.contextNotice}
             running={running}
             onRun={(jql) => {
               // A new Run replaces the preview the last result was about,
@@ -255,6 +348,7 @@ function App({ context }: AppProps) {
           siteUrl={context.siteUrl}
           onApply={(ref) => void apply(ref)}
           applyBusy={applyBusy}
+          defaultMovedOnly={actionContext}
           undo={
             snapshot === null
               ? null
@@ -270,6 +364,28 @@ function App({ context }: AppProps) {
           onCancel={cancel}
           onRunAgain={runAgain}
         />
+        {/*
+          A backlog/sprint action can't refresh the page it was opened from:
+          view.refresh() is documented for the issue action, issue activity,
+          issue glance, issue context and issue panel only, not for these
+          modules. So the user is asked to close the dialog and refresh.
+          https://developer.atlassian.com/platform/forge/custom-ui-bridge/view/
+        */}
+        {actionContext &&
+        applyState.status === "done" &&
+        applyState.result.kind === "applied" ? (
+          <Box role="status" testId="refresh-note">
+            <SectionMessage
+              appearance="information"
+              title="Close and refresh your backlog to see the new order."
+            >
+              <p>
+                Backlog and sprint actions can&apos;t refresh the page they were
+                opened from.
+              </p>
+            </SectionMessage>
+          </Box>
+        ) : null}
       </Stack>
     </Box>
   );

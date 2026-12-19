@@ -13,9 +13,10 @@ import { createMockJiraState } from "./state";
 import type { MockJiraState, MockJiraStorage } from "./state";
 
 // The offline mock Jira: issue search, statuses, priorities, link types,
-// changelog bulkfetch and agile rank, over the fixed dataset (dataset.ts) and
-// a persisted rank order (state.ts). docs/OFFLINE_MODE.md "Offline mock Jira"
-// lists the endpoints, the JQL subset and the knobs.
+// board configuration and sprints (agile), changelog bulkfetch and agile
+// rank, over the fixed dataset (dataset.ts) and a persisted rank order
+// (state.ts). docs/OFFLINE_MODE.md "Offline mock Jira" lists the endpoints,
+// the JQL subset and the knobs.
 
 export interface MockJiraRoutesOptions {
   /** Where the rank order persists. Default localStorage (or memory). */
@@ -154,6 +155,23 @@ export function createMockJiraRoutes({
     data()
       .sprints.filter((s) => s.state === "active")
       .map((s) => s.id);
+
+  /** The board a route's :boardId names; 404s like Jira for anything else. */
+  function findBoard(boardId: string | undefined) {
+    const board =
+      boardId !== undefined
+        ? data().boards.find((b) => String(b.id) === boardId)
+        : undefined;
+    if (!board) {
+      throw offlineError(
+        404,
+        jiraError(
+          `The board with id ${boardId ?? "?"} does not exist or you do not have permission to view it.`
+        )
+      );
+    }
+    return board;
+  }
 
   function searchJql(body: unknown) {
     const req = requireBody(body);
@@ -382,6 +400,53 @@ export function createMockJiraRoutes({
       method: "PUT",
       path: "/rest/agile/1.0/issue/rank",
       handler: ({ body }) => rank(body),
+    },
+    {
+      // GET /rest/agile/1.0/board/{boardId}/configuration: the board's saved
+      // filter, which the backlog action's "Whole backlog" preset ranks by
+      // (Y08). A board without a filter answers `filter: null`, so the client
+      // takes its "board has no filter" path and the app falls back.
+      path: "/rest/agile/1.0/board/:boardId/configuration",
+      handler: ({ params }) => {
+        const board = findBoard(params.boardId);
+        return {
+          id: board.id,
+          name: board.name,
+          type: board.type,
+          filter:
+            board.filterId === null
+              ? null
+              : {
+                  id: String(board.filterId),
+                  name:
+                    data().filters.find((f) => f.id === board.filterId)?.name ??
+                    "",
+                },
+        };
+      },
+    },
+    {
+      // GET /rest/agile/1.0/board/{boardId}/sprint: the board's sprints,
+      // agile-paged; `state=` (repeatable or comma-separated) filters them.
+      path: "/rest/agile/1.0/board/:boardId/sprint",
+      handler: ({ params, query }) => {
+        const board = findBoard(params.boardId);
+        let sprints = data().sprints.filter(
+          (s) => s.originBoardId === board.id
+        );
+        const states = query
+          .getAll("state")
+          .flatMap((value) => value.split(","))
+          .map((value) => value.trim().toLowerCase())
+          .filter((value) => value !== "");
+        if (states.length > 0) {
+          sprints = sprints.filter((s) => states.includes(s.state));
+        }
+        return pageAgile(sprints, query, {
+          defaultMaxResults: 50,
+          maxResultsCap: 50,
+        });
+      },
     },
   ];
 }

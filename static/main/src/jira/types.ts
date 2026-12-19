@@ -92,6 +92,35 @@ export interface RawBulkChangelogPage {
   nextPageToken?: string;
 }
 
+/** The filter reference in a board's configuration (only parts we read). */
+export interface RawBoardFilterRef {
+  id?: string | number;
+  name?: string;
+}
+
+export interface RawBoardConfiguration {
+  id?: number;
+  name?: string;
+  type?: string;
+  filter?: RawBoardFilterRef | null;
+}
+
+export interface RawBoardSprint {
+  id: number;
+  name?: string;
+  state?: string;
+  originBoardId?: number;
+}
+
+/** The agile "values" envelope (sprints, priorities, ...); `isLast` may be absent. */
+export interface RawAgilePage<T> {
+  values: T[];
+  startAt?: number;
+  maxResults?: number;
+  total?: number;
+  isLast?: boolean;
+}
+
 export interface RawRankMultiStatus {
   entries: {
     issueId: number;
@@ -143,6 +172,21 @@ export interface ChangelogHistory {
   items: { from: string | null; to: string | null }[];
 }
 
+/** The parts of a board's configuration the app reads. `filterId` is the
+ * board's saved filter, as a string: the backlog action ranks by it. */
+export interface BoardConfiguration {
+  id: number | null;
+  name: string | null;
+  type: string | null;
+  filterId: string;
+}
+
+/** A sprint of a board (the active ones, from the board's sprint endpoint). */
+export interface BoardSprint {
+  id: number;
+  name?: string;
+}
+
 export type RankRequest =
   | { issues: string[]; rankAfterIssue: string }
   | { issues: string[]; rankBeforeIssue: string };
@@ -176,6 +220,15 @@ export interface JiraApi {
   getStatuses(): Promise<Map<string, StatusInfo>>;
   getPriorities(): Promise<string[]>;
   getIssueLinkTypes(): Promise<IssueLinkType[]>;
+  /**
+   * The board's configuration, reduced to what the app reads. Throws
+   * `NoBoardFilterError` when the board has no saved filter (a simple board,
+   * for one), and `JiraApiError` when Jira refuses (403 to a user without
+   * board-config permission, 404 for an unknown board).
+   */
+  getBoardConfiguration(boardId: number | string): Promise<BoardConfiguration>;
+  /** The board's sprint(s) in the `active` state; [] when it has none. */
+  getActiveBoardSprints(boardId: number | string): Promise<BoardSprint[]>;
   bulkFetchStatusChangelogs(
     issueIdsOrKeys: string[]
   ): Promise<Map<string, ChangelogHistory[]>>;

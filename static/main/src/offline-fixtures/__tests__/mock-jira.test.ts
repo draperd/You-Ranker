@@ -1,6 +1,7 @@
 import {
   createOfflineHost,
   installOfflineHost,
+  readOfflineKnobs,
   resetOfflineStorage,
 } from "../../forge-offline";
 import { createOnlineClient } from "../../forge";
@@ -32,15 +33,21 @@ let jira: JiraApi;
 let consoleError: ReturnType<typeof vi.spyOn>;
 
 /** A fresh host and routes (so per-instance knob state doesn't leak). */
-function install(pageSize?: number): void {
+function install(pageSize?: number, knobSearch = ""): void {
   const routes = createMockJiraRoutes({
     storage: localStorage,
     search: () => currentSearch,
     ...(pageSize === undefined ? {} : { pageSize }),
   });
-  installOfflineHost(createOfflineHost({ ...app, routes }), undefined, {
-    toolbar: false,
-  });
+  installOfflineHost(
+    createOfflineHost({
+      ...app,
+      routes,
+      ...(knobSearch === "" ? {} : { knobs: readOfflineKnobs(knobSearch) }),
+    }),
+    undefined,
+    { toolbar: false }
+  );
 }
 
 /** A raw JSON request, for the cases the client never sends. */
@@ -309,6 +316,77 @@ describe("metadata", () => {
       "Low",
       "Lowest",
     ]);
+  });
+});
+
+describe("board endpoints", () => {
+  it("serves the board's filter and its active sprints", async () => {
+    expect(await jira.getBoardConfiguration(1)).toEqual({
+      id: 1,
+      name: "YR board",
+      type: "scrum",
+      filterId: "10001",
+    });
+    expect(await jira.getActiveBoardSprints(1)).toEqual([
+      { id: 1, name: "YR Sprint 1" },
+    ]);
+  });
+
+  it("answers a board with no filter, so the app can fall back", async () => {
+    await expect(jira.getBoardConfiguration(2)).rejects.toMatchObject({
+      name: "NoBoardFilterError",
+      boardId: "2",
+    });
+    const plain = await raw("/rest/agile/1.0/board/2/configuration", "GET");
+    expect(plain.body).toMatchObject({ id: 2, type: "simple", filter: null });
+  });
+
+  it("404s an unknown board, like Jira", async () => {
+    await expect(jira.getBoardConfiguration(9)).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(jira.getActiveBoardSprints(9)).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
+  it("filters the board's sprints by state, agile-paged", async () => {
+    const all = await raw("/rest/agile/1.0/board/1/sprint", "GET");
+    const page = all.body as {
+      values: { id: number; name: string }[];
+      total: number;
+      isLast: boolean;
+    };
+    expect(page.values.map((s) => s.id)).toEqual([1, 2]);
+    expect(page.total).toBe(2);
+    expect(page.isLast).toBe(true);
+
+    const future = await raw(
+      "/rest/agile/1.0/board/1/sprint?state=future",
+      "GET"
+    );
+    expect((future.body as { values: { id: number }[] }).values).toEqual([
+      expect.objectContaining({ id: 2 }),
+    ]);
+    // `state` is repeatable and comma-separated, as the REST API allows.
+    const both = await raw(
+      "/rest/agile/1.0/board/1/sprint?state=active,future&maxResults=1",
+      "GET"
+    );
+    const bothPage = both.body as { values: { id: number }[]; isLast: boolean };
+    expect(bothPage.values).toHaveLength(1);
+    expect(bothPage.isLast).toBe(false);
+  });
+
+  it("takes the shared failure knob", async () => {
+    install(
+      undefined,
+      "?offlineFail=403:GET%20/rest/agile/1.0/board/1/configuration"
+    );
+    const api = createJiraApi(client.requestJira, { sleep: async () => {} });
+    await expect(api.getBoardConfiguration(1)).rejects.toMatchObject({
+      status: 403,
+    });
   });
 });
 

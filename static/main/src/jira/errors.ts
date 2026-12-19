@@ -21,6 +21,21 @@ export class JiraApiError extends Error {
   }
 }
 
+/**
+ * A board whose configuration has no saved filter: Jira returns no
+ * `filter.id` for it (a simple board, or a board scoped by projects rather
+ * than a filter). The backlog action falls back to the project in that case.
+ */
+export class NoBoardFilterError extends Error {
+  readonly boardId: string;
+
+  constructor(boardId: number | string) {
+    super(`The board ${boardId} has no saved filter.`);
+    this.name = "NoBoardFilterError";
+    this.boardId = String(boardId);
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
