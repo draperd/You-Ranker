@@ -43,6 +43,10 @@ const browserEnv = userLocalBrowserEnv();
 
 export default defineConfig({
   testDir: "e2e",
+  // The doc screenshots (docs/images/*.png) are regenerated on demand with
+  // `npm run screenshots`; they are kept out of `npm run test:e2e` (and so
+  // out of the gate) because reading the images back is a manual review step.
+  testIgnore: process.env.SCREENSHOTS ? [] : ["**/screenshots.spec.ts"],
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: [["list"], ["html", { open: "never" }]],

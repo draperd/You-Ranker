@@ -14,6 +14,7 @@ Section numbers are cited from source comments (e.g. "docs/OFFLINE_MODE.md §3.2
 - [How to add a mock route](#how-to-add-a-mock-route)
 - [Offline mock Jira](#offline-mock-jira)
 - [Running and writing e2e tests](#running-and-writing-e2e-tests)
+- [Backlog and sprint actions (Y08)](#backlog-and-sprint-actions-y08)
 
 ---
 
@@ -119,6 +120,8 @@ static/main/src/
     __tests__/
 ```
 
+The app's own code sits alongside the harness directories above, and is not part of it: `components/` (the UI), `ranking/` (the pure ordering engine), `ranker/` (the run pipeline, warnings and settings), `jira/` (REST calls and the JQL it builds), `storage/` (settings, presets and caches), `test-support/` and `__tests__/`.
+
 Import rules, enforced by ESLint (`eslint.config.mjs`):
 
 - `forge-offline/**` may import only `@forge/bridge` *types*, `@atlaskit/tokens/set-global-theme`, `history` and its own files. That keeps it extractable into its own package, and it's why you shouldn't edit it per app.
@@ -177,7 +180,7 @@ The page then shows "Project YR" instead of "All projects" (`e2e/shell.spec.ts`)
 
 As in production, a modal is a separate iframe of the same app. `forge-offline/modal.ts` handles `openModal` in the top frame: it renders an overlay (backdrop, a `role="dialog"` box sized from `size`, an optional title bar; Escape and backdrop click per `closeOnEscape` / `closeOnOverlayClick`) containing an iframe of the current URL plus `forgeOfflineFrame=modal&forgeOfflineModalId=<id>`. In that iframe, `forge-offline/frame.ts` installs a proxy host that forwards every op to the parent's host, so `getContext` gets `extension.modal`, events share one bus, and `view.close(payload)` / `view.submit(payload)` run the modal's `onClose` hooks, remove the overlay and call the opener's `onClose(payload)`. In the top frame `close` resolves `false`, so the bridge throws "not closable" like production. `overlay.ts` is the shared overlay root that modals, flags and the toolbar render into. Tests: `forge-offline/__tests__/modal.test.ts`.
 
-You Ranker doesn't open modals yet, but the harness supports them, so an app built from this skeleton can.
+You Ranker does open modals: the `jira:backlogAction` and `jira:sprintAction` entry points open the app itself in a modal, so the harness's modal frame is the real path those two modules take (see "Backlog and sprint actions (Y08)" below). Offline you normally get the app as the top frame instead, with the toolbar and a Close button that can't close; the dev-only `window.__youRankerOffline.openSelfModal()` boot hook opens the current URL in a modal frame so that path can be exercised without visiting a backlog.
 
 ### 3.9 Flags, events, router and the rest
 
@@ -209,6 +212,7 @@ The host records every op once it settles (`oplog.ts`, from `host.ts`): op name,
 - **Readiness:** the app doesn't call `view.emitReadyEvent()`, so tests wait for visible UI (`gotoApp` waits for the "You Ranker" heading).
 - **Errors fail tests:** an auto fixture fails a test on any `pageerror`, `console.error` or `[forge-offline] No mock` warning.
 - **Browser install:** `scripts/install-e2e-browser.sh` installs Playwright's Chromium, and without root also its system libraries and fonts into `~/.cache/forge-offline-e2e` (`FORGE_OFFLINE_E2E_DIR` overrides it), which `playwright.config.ts` picks up.
+- **Doc screenshots:** `e2e/screenshots.spec.ts` writes the images in `docs/images/` at 1280×900. `playwright.config.ts` ignores that one file unless `SCREENSHOTS` is set, and `npm run screenshots` (with `SCREENSHOTS=1`) is the only thing that sets it — so the screenshot spec never runs in `npm run test:e2e` or the gate, and the images are regenerated deliberately and reviewed by eye.
 
 How to run and write the tests is in [Running and writing e2e tests](#running-and-writing-e2e-tests).
 

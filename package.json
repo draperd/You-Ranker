@@ -38,7 +38,8 @@
     "check:bundle": "npm run build --prefix static/main && node static/main/scripts/check-bundle.mjs",
     "dev:offline": "npm run start:offline --prefix static/main",
     "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui"
+    "test:e2e:ui": "playwright test --ui",
+    "screenshots": "SCREENSHOTS=1 playwright test e2e/screenshots.spec.ts"
   },
   "lint-staged": {
     "*.{ts,tsx,js,mjs}": [

@@ -1,276 +1,215 @@
 # You Ranker
 
-You Ranker is an [Atlassian Forge](https://developer.atlassian.com/platform/forge/) **Custom UI** app for Jira that re-ranks the issues of a sprint, a backlog or a Plan in one click: Done first, then In Progress, then To Do. It respects Blocks links, so a blocker always ranks above what it blocks, and after a preview it applies the change with the fewest rank moves.
+You Ranker is an [Atlassian Forge](https://developer.atlassian.com/platform/forge/) app for Jira that re-ranks a sprint, a backlog or a Plan in one click: **Done first, then In Progress, then To Do**, the oldest work first inside each tier, with every **Blocks** link pointing downhill. It previews the change as a Before/After diff, then needs the fewest possible rank moves to apply it — and it can undo.
 
-Built from forge-app-scaffold: offline harness, ForgeClient seam, Vitest + Playwright gate. It runs and is tested offline, with no Atlassian site and no credentials:
+It solves two recurring chores:
 
-- **A fast inner loop.** `npm run dev:offline` runs the real app, with the real `@forge/bridge`, in a plain browser with hot reload.
-- **Regression tests without secrets.** Unit tests (Vitest) and end-to-end tests (Playwright, against the offline build) run anywhere, including CI.
+- **The daily sprint re-rank.** Finished work belongs at the top of the board, the work in flight next, the untouched backlog last. Doing that by hand is a drag-and-drop quiz every morning.
+- **The Plans waterfall.** A Plan's timeline draws dependency lines, so a blocker in To Do under work that's already In Progress makes the whole plan lie. You Ranker fixes the order, and tells you about the links that are wrong.
 
-## Contents
+![You Ranker's preview: 18 issues, 11 to move, 4 rank calls](docs/images/preview.png)
 
-- [Status](#status)
-- [How it works](#how-it-works)
-- [Repo layout](#repo-layout)
-- [Prerequisites](#prerequisites)
-- [Quick start (offline)](#quick-start-offline)
-- [Testing offline](#testing-offline)
-- [Make it yours: deploy to your own site](#make-it-yours-deploy-to-your-own-site)
-- [Extending it](#extending-it)
-- [Limitations](#limitations)
-- [Further reading](#further-reading)
-- [Licence](#licence)
+## Screenshots
 
-## Status
-
-An empty shell: a `jira:globalPage` (key `you-ranker-global-page`) and a `jira:projectPage` (key `you-ranker-project-page`), both titled "You Ranker" and both served by the same UI resource. The page shows the heading, which issues it would cover ("All projects" on the global page, "Project &lt;key&gt;" on a project page) and the placeholder "Pick a preset and press Run". The app also provides the two action modals `jira:backlogAction` (key `you-ranker-backlog-action`, the backlog's ••• menu) and `jira:sprintAction` (key `you-ranker-sprint-action`, a sprint card's ••• menu), which open on the board or sprint they were invoked on. The scopes are `read:jira-work`, `write:jira-work`, `storage:app`, `read:board-scope.admin:jira-software` (board configuration) and `read:sprint:jira-software` (board sprints). The UI calls Jira's REST API directly with `requestJira`; the only backend is **one tiny resolver** (decision D4): `getUserDocument` and `putUserDocument` in `src/userDocuments.ts` keep each user's JQL presets and settings (one JSON document, `version: 1`, at most 200 000 bytes) in Forge storage (`@forge/kvs`) under `you-ranker:v1:user:<accountId>`, with the `accountId` taken from the resolver's context, never from the payload. Offline, the same code runs in the browser on a `localStorage` fake of `@forge/kvs` (keys under `forge-offline:kvs:`). Caches stay in the browser's `localStorage`.
-
-## How it works
-
-**Fake the host, not the API.** `@forge/bridge` talks to the page that hosts it through one function, `globalThis.__bridge.callBridge(op, payload)`. In Jira, Atlassian's host provides it. Offline, the `forge-offline` harness installs a fake one, and the **real** `@forge/bridge` runs on top of it, unchanged:
-
-```
- App (React components)
-   │  useForgeClient()
-   ▼
- ForgeClient  (static/main/src/forge/: the app's one seam onto Forge)
-   │
-   ▼
- real @forge/bridge  (requestJira, invoke, view, Modal, showFlag, ...)
-   │
-   ▼
- globalThis.__bridge.callBridge(op, payload)
-   │
-   ├── online:  the Atlassian host (Jira) ──► Jira REST
-   │
-   └── offline: the forge-offline fake host (static/main/src/forge-offline/)
-                 ├── requestJira ──► REST router ──► mock routes (offline-fixtures/routes.ts)
-                 ├── invoke ──────► the real src/userDocuments.ts resolvers ──► localStorage KVS
-                 └── getContext, theme, modals, flags, events, dev toolbar
-```
-
-- `static/main/src/index.tsx` installs the fake host **only** when the app is built or served with `--mode offline`, before the bridge is first loaded. In a production build that branch is removed, and `npm run check:bundle` proves that no offline code or fixture data ships.
-- Because the real bridge runs in both modes, offline mode behaves like Jira: real `Response` objects, real `Modal` validation, the real error when a top-level page calls `view.close()`.
-
-The design, the guardrails and the how-tos are in [docs/OFFLINE_MODE.md](docs/OFFLINE_MODE.md).
-
-## Repo layout
-
-| Path | What it is |
+| | |
 | --- | --- |
-| `manifest.yml` | The Forge app: the `jira:globalPage` and `jira:projectPage` modules, the `main` resource (`static/main/build`, tunnel port 3000), the `resolver` function (`index.handler`) both modules use, scopes, the placeholder `app.id` and the `nodejs24.x` runtime. |
-| `src/` | The backend (one Forge function). `userDocuments.ts` is the pure resolver logic (`getUserDocument`, `putUserDocument`), with the store injected and no `@forge/*` imports (ESLint enforces this); `index.ts` wires it to `@forge/kvs` and `@forge/resolver`. Tests in `src/__tests__/`. |
-| `static/main/` | The Custom UI: Vite + React 18 + Atlaskit, its own npm project. `build/` is the production build the manifest serves. |
-| `static/main/src/jira/` | The typed Jira REST client. It takes only `RequestJira` and may import `@forge/bridge` types only (ESLint enforces this). `createJiraApi`: search (JQL forced to `ORDER BY Rank ASC`), statuses, priorities, link types, changelog bulkfetch and agile rank with retries. |
-| `static/main/src/ranking/` | The pure ranking engine and move planner: no React, Atlaskit, Forge or Jira imports (ESLint enforces this). Empty for now. |
-| `static/main/src/storage/` | `localStorage` caches, presets and settings; `@forge/bridge` types only. Presets and settings live in a per-user document: `createForgeAppStorage` keeps it in Forge KVS through `invoke` (`forgeUserDocuments.ts`, the `getUserDocument`/`putUserDocument` resolver), `createAppStorage` in `localStorage` by default. |
-| `static/main/src/ranker/` | The orchestrator: preset → search → rank → preview → apply. Empty for now. |
-| `static/main/src/forge/` | The `ForgeClient` seam and `useForgeClient()`: the only place the UI reaches `@forge/bridge`. |
-| `static/main/src/forge-offline/` | The generic fake Forge host behind offline mode. **Don't edit it per app**: it never imports app code, so it can be updated or extracted as a whole. It has its own [README](static/main/src/forge-offline/README.md). |
-| `static/main/src/offline-fixtures/` | This app's offline configuration: the context (`context.ts`), mock REST routes (`routes.ts`: the stateful mock Jira in `jira/`, see [Offline mock Jira](docs/OFFLINE_MODE.md#offline-mock-jira)) and resolvers (`resolvers.ts`: the real `src/userDocuments.ts` resolvers on the `localStorage` KVS). |
-| `e2e/` | Playwright specs and shared fixtures (`fixtures.ts`), run against the offline build. |
-| `scripts/` | `install-e2e-browser.sh` (installs the headless Chromium, without root if need be) and `check-docs.mjs` (checks the docs' links and commands). |
-| `docs/` | [`OFFLINE_MODE.md`](docs/OFFLINE_MODE.md): how offline mode works, how to add a mock route, how to run and write e2e tests. |
-| `.fozzie/` | The quality gate for agents: `test.json` (the full check command) and `setup.sh`. |
-| `.github/` | CI (`workflows/node.js.yml`) and Dependabot (`dependabot.yml`). |
+| **Preview** — the order, the moves and the rank calls, before anything changes. | **Warnings** — inversions, pulled-up blockers, broken cycles and blockers outside the set, with the issue that caused each one. |
+| ![Preview](docs/images/preview.png) | ![Warnings](docs/images/warnings.png) |
+| **Applying** — one rank call at a time, cancellable between calls. | **Backlog and sprint actions** — the same app from a board's or sprint's ••• menu. |
+| ![Apply in progress](docs/images/apply-progress.png) | ![The backlog action in its modal](docs/images/backlog-action.png) |
 
-## Prerequisites
+These images are generated from the offline app against its stateful mock Jira, so they show real output. Regenerate and commit them with `npm run screenshots` after a UI change; the spec is kept out of `npm run test:e2e` because the images are reviewed by eye.
 
-- **Node.js 24**, the same major as the Forge `nodejs24.x` runtime. `.nvmrc` pins it, so with nvm run `nvm use`.
-- **npm 10** or later (it comes with Node 24).
-- The **Forge CLI** only when you deploy (see [Make it yours](#make-it-yours-deploy-to-your-own-site)). Offline development and all the tests don't need it.
+## Using it
 
-## Quick start (offline)
+### Where it opens
 
-The repo has two npm projects, each with its own lockfile: the root (tooling) and `static/main` (the UI). Install both, then start the offline dev server:
+| Entry point | Module | Header says | Covers |
+| --- | --- | --- | --- |
+| **Apps** → **You Ranker** | `jira:globalPage` | *All projects* | whatever JQL you pick, site-wide |
+| A project's sidebar | `jira:projectPage` | *Project `<key>`* | that project (seeded with its open sprint) |
+| A board's ••• menu | `jira:backlogAction` | *Board backlog* | the board's filter, pre-filled |
+| A sprint card's ••• menu | `jira:sprintAction` | *Sprint* | that sprint, pre-filled |
+
+The two actions open in Jira's own modal, sized for the diff, and have a **Close** button. On the pages the modal isn't needed, so no Close button is shown.
+
+### Presets
+
+A preset is a name plus a JQL query. The app seeds them per module:
+
+- global page: **My open sprints**
+  (`sprint in openSprints() AND issuetype not in subTaskIssueTypes()`) and
+  **Plan roadmap (edit me)**, which you are expected to edit;
+- project page: **Current sprint (`<key>`)**, scoped to that project's open sprints;
+- backlog action: **Whole backlog**, built from the board's filter (falling back to the project when the board configuration is not readable);
+- sprint action: **This sprint**, scoped to the sprint it was invoked on.
+
+Edit the JQL, then **Save as** a new preset, **Rename** or **Delete** the current one. Presets can be **exported** as JSON (a file, or copied text when the browser can't download) and **imported** with a merge-or-replace choice — that's how you move a set of queries between sites or users, and how you keep them when a browser partitions its storage.
+
+Your JQL's own `ORDER BY` is replaced by `ORDER BY Rank ASC`: ranking only makes sense over issues in their current board order.
+
+### Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Link types** | `Blocks` | Which Jira link types are treated as "A must come before B". Every other type is ignored. |
+| **To Do order** | **Dates** | How the To Do tier is ordered: *Keep current rank*, *Priority*, *Dates* (start date, else due date, earliest first, undated last) or *Created* (when it entered To Do). |
+| **Start date field** | *(none)* | For the *Dates* order: the Jira field id of the start date, e.g. `customfield_10015`. Blank means "no start date". Field ids differ per site, so it starts unset. Only shown when To Do order is *Dates*. |
+| **End date field** | `duedate` | For the *Dates* order: the Jira field id of the end date. Leave one of the two blank to order by the other date only. Only shown when To Do order is *Dates*. |
+| **Inversions** | **Pull blockers up** | What to do when a blocker sits in a later tier than the work it blocks: *Warn*, or pull the blocker up directly above its blocked issue. |
+| **Max issues** | `5000` | Hard cap on one run, with a warning when it bites. |
+
+Done and In Progress are always ordered the same way: the issue that entered the status category earliest comes first, then priority, then current rank. The full rules — including the fallback when Jira has no `statuscategorychangedate`, and how cycles are broken — are in [docs/RANKING.md](docs/RANKING.md).
+
+### The preview
+
+**Run** is read-only. It searches, reads the issues' categories and links, and shows:
+
+- a one-line summary like `18 issues · 11 to move · 4 rank calls` (or `✓ Already in order`);
+- a **Before** and an **After** list, with moved issues highlighted and badged `↑n` / `↓n`: where they came from and went to. **Show moved only** filters to those rows;
+- **Warnings**, grouped by kind, each naming the issues involved.
+
+The warnings are the useful part. In plain English:
+
+- **Inversions** — `YR-10 is Done but blocked by YR-11 (In Progress)`: finished work cannot move, so the link or the status is wrong.
+- **Pulled up** — `YR-6 (To Do) was pulled up above YR-8 (In Progress), which it blocks — fix the link or the status`.
+- **Broken links** — `Cycle YR-4 ⇄ YR-5: ignored the link YR-4 blocks YR-5` (or `Cycle among …` for a longer loop).
+- **External blockers** — `YR-12 is blocked by OPS-1, which isn't in this set`.
+- **Skipped sub-tasks** — `YR-14 is a sub-task: Jira ranks it inside its parent`.
+- **Truncated** — `Only the first 5000 issues were ranked`.
+- **Storage not persistent** — `Browser storage isn't available: caches last only for this session`.
+- **No link types** — `No link types are set to count as blockers, so links were ignored`.
+
+### Apply, verify and undo
+
+**Apply** writes the planned rank calls in order, one call at a time (`Ranking… call i of N`), and **Cancel** stops cleanly between calls. Before writing, it re-checks that the order hasn't changed since the preview; if it has, you get the current move count and a confirmation. A change of more than 100 moves also asks first.
+
+After writing, it re-reads the order and verifies it:
+
+- `✓ Ranked N issues in M calls — already in order` — done;
+- `⚠ N issues still out of order` — the plan did not survive Jira (a concurrent edit, usually); **Run again** replans from the new reality;
+- `Stopped after X of K rank calls` — cancelling is reported honestly, not as a success.
+
+**Undo** replans the order that existed before the apply, so it obeys the same rules as any other run: `✓ Restored N issues to the order before the apply`, `⚠ Undo didn't fully restore the original order` if Jira refused part of it, or `Undo isn't available` when the issues changed too much for the saved order to be restored safely. The snapshot is per tab, so a reload keeps it; a new apply replaces it.
+
+On the backlog and sprint action modals there's no refresh hook, so the result also says **Close and refresh your backlog to see the new order**.
+
+## Permissions and privacy
+
+### Scopes
+
+| Scope | Why |
+| --- | --- |
+| `read:jira-work` | Search issues, read statuses, priorities, link types and changelogs. |
+| `write:jira-work` | Apply the plan: `PUT /rest/agile/1.0/issue/rank`. Nothing else is written. |
+| `storage:app` | Store each user's presets and settings in this app's own Forge storage. |
+| `read:board-scope.admin:jira-software` | Read a board's configuration, for the backlog action's filter. |
+| `read:sprint:jira-software` | Read a board's sprints, for the sprint action. |
+
+### It runs as the signed-in user
+
+Every Jira call is made as the person using the app, so Jira's own permissions decide what happens. To use it, a user needs **Browse projects** on the issues, and **Schedule issues** (the rank permission) on the project to apply anything. A 403 from a rank call is reported as a permission problem, not as a generic failure.
+
+### What is stored, and where
+
+- **Presets and settings** live in a single user document, `you-ranker:v1:user:<accountId>`, in this Forge app's Key-Value Store (`@forge/kvs`), capped at about 200 KB. The `accountId` comes from the resolver's context, never from the page, so nobody can read or write another user's document. Only one tiny resolver function exists on the backend: `getUserDocument` / `putUserDocument`.
+- **Caches** live in the browser's `localStorage`, namespaced per site and user (`you-ranker:v1:<cloudId>:<accountId>:`): the status → category map for 24 hours, and category-entry dates for issues whose date came from their changelog. They are disposable; losing them costs one extra metadata and changelog call, never correctness.
+
+### Nothing leaves your site
+
+The app talks only to your own Jira/Forge site. There is no analytics, no telemetry, no crash reporting and no third-party egress. No issue data is copied out: the preview and the plan are computed in the browser from what Jira returns.
+
+To clear things: delete the presets in the app (or reset them with an import), clear the site's local storage to drop the caches, and uninstall the app to remove its Forge storage.
+
+## Install and deploy
+
+You need Node.js 24 (`.nvmrc` pins it) and npm 10+, and the Forge CLI for the online steps. Offline development and every test need neither a site nor credentials.
+
+```bash
+npm ci && npm ci --prefix static/main   # two projects, two lockfiles
+npm install -g @forge/cli && forge login
+forge register                          # replaces the placeholder app.id in manifest.yml
+npm run build --prefix static/main      # the manifest serves static/main/build
+forge deploy
+forge install --site <your-site>.atlassian.net --product jira
+```
+
+`forge register` writes your app's id into `manifest.yml` — commit that. `forge deploy` is enough for code changes after the first install; after changing scopes or permissions, run `forge install --upgrade` so an admin can consent to the new scope. Check the manifest with `forge lint` before you deploy.
+
+To iterate against a real site, run the **online** dev server on port 3000 (the manifest's tunnel port) and the tunnel in two terminals:
+
+```bash
+npm start --prefix static/main
+forge tunnel
+```
+
+Use `npm run dev:offline` only for offline work: under the tunnel the app must talk to the real host.
+
+> CI and the gate have no Forge credentials, so `forge register` onwards isn't checked automatically. Do one real-site check (deploy, install, open all four entry points) before you release.
+
+## Develop offline
+
+Offline mode runs the real app — the real `@forge/bridge`, the real components, the real ranking code — in a plain browser, against a fake Forge host with a **stateful mock Jira**:
 
 ```bash
 npm ci && npm ci --prefix static/main
-npm run dev:offline
+npm run dev:offline        # http://localhost:3000, hot reload
 ```
 
-Open <http://localhost:3000>. You get the You Ranker global page. To see the project page instead, open <http://localhost:3000/?ctx.moduleKey=you-ranker-project-page&ctx.extension.type=jira:projectPage&ctx.extension.project.key=YR&ctx.extension.project.id=10000>.
+The mock covers search, statuses, priorities, link types, changelog bulkfetch, board configuration, sprints and rank, so a Run → preview → Apply → Undo cycle behaves like the real thing. URL knobs (and the test hooks) let you drive it: `?theme=dark`, `?offlineLatency=500`, `?offlineFail=503:POST%20/rest/api/3/search/jql`, `?offlineToolbar=0`, and `window.__youRankerOffline.openSelfModal()` to see an action modal without Jira. The full list, the dataset, the JQL subset and how to add a mock route are in [docs/OFFLINE_MODE.md](docs/OFFLINE_MODE.md).
 
-**Dev toolbar:** the "Offline" button in the bottom-right corner opens a small panel with a light / dark / auto theme switch, a context editor (account id, locale and so on, applied with a reload), "Reset storage", and the most recent bridge calls with their status (failures marked ✕).
-
-**URL knobs** change the fake host's behaviour for one page load:
-
-| Knob | Effect |
-| --- | --- |
-| `?theme=dark` | Colour mode: `light`, `dark` or `auto`. |
-| `?accountId=someone-else` | Another user. |
-| `?offlineFail=503:POST /rest/api/3/search/jql` | Answers matching REST calls with an error (`[<status>:][<METHOD> ]<path>`). Repeatable. |
-| `?offlineLatency=500` | Delays every REST answer by 500 ms (or set `VITE_OFFLINE_LATENCY_MS`). |
-| `?offlineToolbar=0` | Hides the dev toolbar. |
-
-The rest (`?locale=`, `?timezone=`, `?ctx.<path>=`, `?offlineQuiet=1` and the `window.__forgeOffline` test hooks) are in the [harness README](static/main/src/forge-offline/README.md#url-knobs).
-
-To run the built app instead of the dev server (this is what the e2e tests use):
+**Tests** (all offline, no credentials):
 
 ```bash
-npm run build:offline --prefix static/main && npm run preview:offline --prefix static/main
+npm test                  # Vitest with coverage: backend (Node) + UI (jsdom)
+npm run test:coverage     # the same, named for what it does
+npm run test:watch        # watch mode
+bash scripts/install-e2e-browser.sh   # once per machine; works without root
+npm run test:e2e          # build + serve the offline app on :4173, run every Playwright spec
+npm run test:e2e:ui       # Playwright's UI mode, for writing specs
 ```
 
-That serves it on <http://localhost:4173>.
-
-## Testing offline
-
-**Unit tests** (Vitest): the backend (`src/**/*.test.ts`, Node) and the UI (`static/main/src/**/*.test.{ts,tsx}`, jsdom), with coverage thresholds set in `vitest.config.ts`:
-
-```bash
-npm test                 # with coverage; fails below the thresholds
-npm run test:coverage    # the same, named for what it does
-npm run test:watch       # watch mode
-```
-
-**End-to-end tests** (Playwright, headless Chromium) drive the real app built in offline mode:
-
-```bash
-bash scripts/install-e2e-browser.sh        # once per machine (works without root)
-npm run test:e2e                           # builds the offline app, serves it on :4173, runs every spec
-npm run test:e2e:ui                        # Playwright's UI mode, for writing and debugging specs
-npx playwright test e2e/shell.spec.ts     # one file
-```
-
-On a failure, open the report with `npx playwright show-report`, and a failed test's trace with `npx playwright show-trace test-results/<test>/trace.zip`.
-
-**The full gate** is the same command as `.fozzie/test.json` and CI:
+**The full gate**, the same command as `.fozzie/test.json` and CI:
 
 ```bash
 npm run lint && npm run format:check && npm run check:docs && npm run typecheck && npm test && npm run check:bundle && npm run test:e2e
 ```
 
-- `npm run lint`: ESLint, including the import rules that keep the harness free of app imports, the backend logic (`src/userDocuments.ts`) free of `@forge/*` imports, `ranking/` pure and `jira/` / `storage/` to `@forge/bridge` types only.
-- `npm run format:check`: Prettier (`npm run format` fixes it).
-- `npm run check:docs`: relative links in the docs resolve, and the npm scripts this README names exist.
-- `npm run typecheck`: TypeScript for the UI, the backend (`src/`) with the root tooling config, and `e2e/`.
-- `npm run check:bundle`: the production build, then a check that it contains no offline code.
+- `npm run lint` — ESLint, including the import fences: `ranking/` stays pure, `jira/` and `storage/` may import `@forge/bridge` types only, the backend logic has no `@forge/*` imports, and the offline harness imports no app code.
+- `npm run format:check` — Prettier (`npm run format` fixes it).
+- `npm run check:docs` — every relative link in the docs resolves and every npm command they name exists.
+- `npm run typecheck` — TypeScript for the UI, the backend and `e2e/`.
+- `npm run check:bundle` — builds the production UI and proves no offline code or fixture data ships.
+- `npm run test:e2e` — the Playwright suite. The screenshot spec is excluded on purpose; run `npm run screenshots` to regenerate the images above.
 
-A pre-commit hook (husky + lint-staged, installed by `npm ci`) lints and formats the files you stage. GitHub Actions (`.github/workflows/node.js.yml`) runs the gate on every push and pull request to `main`, with no secrets.
-
-## Make it yours: deploy to your own site
-
-Everything above runs offline. To run the app in a real Jira site, it needs to be registered as **your** Forge app. Each step is a command you can paste.
-
-1. **Fork or clone, and install.**
-
-   ```bash
-   git clone <your-fork-url> my-forge-app && cd my-forge-app
-   nvm use
-   npm ci && npm ci --prefix static/main
-   ```
-
-2. **Rename it.** Change:
-   - `name` in `package.json` and in `static/main/package.json`, then run `npm install && npm install --prefix static/main` to refresh the lockfiles;
-   - in `manifest.yml`, the modules' `title` and `key` (`you-ranker-global-page`, `you-ranker-project-page`);
-   - **and keep the offline mirror in step:** `moduleKey` and the end of `localId` in `static/main/src/offline-fixtures/context.ts`. The `moduleKey` is asserted in `static/main/src/offline-fixtures/__tests__/offline-fixtures.test.ts`.
-
-   If you change the "You Ranker" heading, also update `static/main/src/App.tsx`, the `<title>` in `static/main/index.html`, `static/main/src/__tests__/App.test.tsx` and `gotoApp` / `waitForApp` in `e2e/fixtures.ts`.
-
-3. **Install the Forge CLI and log in** with an Atlassian API token (create one at <https://id.atlassian.com/manage-profile/security/api-tokens>):
-
-   ```bash
-   npm install -g @forge/cli
-   forge login
-   ```
-
-4. **Register the app as yours.** This creates a new Forge app and writes its id into `manifest.yml`, replacing the placeholder `app.id`. It may ask you to choose a Developer Space (`forge developer-spaces list`).
-
-   ```bash
-   forge register
-   git add manifest.yml && git commit -m "Register the app"
-   ```
-
-5. **Build the UI** (the manifest serves `static/main/build`):
-
-   ```bash
-   npm run build --prefix static/main
-   ```
-
-6. **Deploy** (to the development environment by default; see `forge settings list`):
-
-   ```bash
-   forge deploy
-   ```
-
-7. **Install it on your site:**
-
-   ```bash
-   forge install --site <your-site>.atlassian.net --product jira
-   ```
-
-   After the first install, `forge deploy` is enough for code changes. If you change scopes or permissions in `manifest.yml`, run `forge install --upgrade` as well. **Existing installs need this once for the user-document resolver**: it added the `storage:app` scope and the `resolver` function, so run `forge deploy` and then `forge install --upgrade` (an admin consents to the new scope).
-
-8. **Open it:** in Jira, **Apps** → **You Ranker**, or **You Ranker** in a project's sidebar.
-
-9. **Develop against the site with live reload** (optional). Run the **online** dev server (port 3000, the manifest's `tunnel.port`) and the tunnel in two terminals:
-
-   ```bash
-   npm start --prefix static/main
-   ```
-
-   ```bash
-   forge tunnel
-   ```
-
-   Don't use `dev:offline` here: under the tunnel the app must talk to the real host. In dev mode, Vite's React Refresh preamble is an inline script, which the Custom UI content security policy may block under the tunnel; production builds have no inline scripts.
-
-10. **Read the logs** (the app has no functions yet, so these are mostly install and tunnel events):
-
-    ```bash
-    forge logs --since 15m
-    ```
-
-> **Not covered by CI.** CI and the gate have no Forge credentials, so steps 3 to 10 aren't checked automatically. Do at least one real-site check (deploy, install, open both pages) before you release.
-
-## Extending it
-
-### Add a mocked REST route
-
-When the UI calls a new Jira endpoint, add a route to `static/main/src/offline-fixtures/routes.ts`, or the offline router answers 404 and warns `[forge-offline] No mock for ...` (which fails the e2e tests):
-
-```ts
-{
-  method: "GET",
-  path: "/rest/api/3/serverInfo",
-  handler: () => ({ baseUrl: "https://offline.atlassian.net", deploymentType: "Cloud" }),
-},
-```
-
-If the endpoint needs a new scope, add it to `permissions.scopes` in `manifest.yml` **and** in `static/main/src/offline-fixtures/context.ts`. Path parameters, errors, pagination and the failure knobs are in [How to add a mock route](docs/OFFLINE_MODE.md#how-to-add-a-mock-route).
-
-### Add an e2e spec
-
-Create `e2e/<feature>.spec.ts`, import `test` and `expect` from `./fixtures` (not from `@playwright/test`, so unexpected console errors fail the test), and start with `gotoApp(page)`:
-
-```ts
-import { expect, gotoApp, test } from "./fixtures";
-
-test("shows the empty state", async ({ page }) => {
-  await gotoApp(page);
-  await expect(page.getByText("Pick a preset and press Run")).toBeVisible();
-});
-```
-
-The helpers, error handling and isolation rules are in [Running and writing e2e tests](docs/OFFLINE_MODE.md#running-and-writing-e2e-tests).
-
-### Emulate the project page
-
-The offline context is the global page's (`static/main/src/offline-fixtures/context.ts`). Override it with `?ctx.` knobs to get the project page: `?ctx.moduleKey=you-ranker-project-page&ctx.extension.type=jira:projectPage&ctx.extension.project.key=YR&ctx.extension.project.id=10000` (see `e2e/shell.spec.ts`).
+A pre-commit hook (husky + lint-staged) lints and formats staged files, and GitHub Actions runs the gate on every push and pull request to `main`. See [CONTRIBUTING.md](CONTRIBUTING.md) for the day-to-day flow.
 
 ## Limitations
 
-- **Not every bridge op is faked.** Most are, some are stubs that resolve a fixed default (Rovo, feature flags, realtime, Teamwork Graph, ...), and a few reject offline as unsupported (panels, `requestRemote`, object store, `permissions.egress`). See the harness's [Supported ops](static/main/src/forge-offline/README.md#supported-ops) table.
-- **The offline context is canned.** It's a hand-written `FullContext` for the module (`offline-fixtures/context.ts`), not what a real site sends; licence, installation and site details are made up.
-- **Mock routes are only as right as you write them.** Copy real responses where you can.
-- **Offline isn't a substitute for a real site.** The Custom UI content security policy, scopes and permissions, Forge storage limits and the real Jira data are only exercised when deployed. Do one real-site check before each release.
+- **Only the set is ranked.** Jira's Rank is one global ordering shared with issues your JQL didn't select, so You Ranker fixes the *relative* order inside the set and leaves everything else where it is. See [the global-rank caveat](docs/RANKING.md#the-global-rank-caveat).
+- **Sub-tasks are skipped.** Jira ranks a sub-task inside its parent; the app says so instead of fighting it.
+- **5000 issues per run.** Above that, the first 5000 are ranked and a **Truncated** warning says so. Narrow the JQL instead.
+- **Category-entry dates can be approximate.** If Jira has no `statuscategorychangedate` the app walks the changelog, and if there's no history at all it falls back to the creation time. A very old issue that has never moved categories therefore sorts by when it was created.
+- **Concurrent edits during Apply are detected, not prevented.** The pre-apply re-check and the post-apply verification catch most of it; if someone else reranks at the same time, the result says how many issues are still out of order and offers to run again.
+- **Plans.** A Plan shows children under their parents, and rank applies per hierarchy level, so a Plan's hierarchy (epics, stories, sub-tasks) is preserved while the issues inside each level are reordered.
+- **Browser storage can be partitioned.** Safari and Firefox may isolate a third-party frame's `localStorage`; the caches then restart each session (the app stays correct), and the preset export/import is the way to move presets.
+- **No offline substitute for a real site.** The content security policy, real scopes, Forge storage limits and real Jira data are only exercised when deployed.
 
-## Further reading
+## Marketplace readiness checklist
 
-- [docs/OFFLINE_MODE.md](docs/OFFLINE_MODE.md): how offline mode works, adding mock routes, running and writing e2e tests.
-- [static/main/src/forge-offline/README.md](static/main/src/forge-offline/README.md): the harness API, knobs, test hooks and supported ops.
-- [CONTRIBUTING.md](CONTRIBUTING.md): how to make and check a change.
-- [Forge documentation](https://developer.atlassian.com/platform/forge/) and the [Forge CLI reference](https://developer.atlassian.com/platform/forge/cli-reference/).
+Not submitted yet — this is the list of what a Marketplace listing still needs:
+
+- [ ] **Privacy policy** — state that the app stores the user's presets and settings in the app's Forge storage, keeps disposable caches in the browser, and transmits nothing off the Atlassian site.
+- [ ] **Data residency** — none declared: all data stays in the customer's Atlassian cloud and the app's Forge storage.
+- [ ] **Support contact** — a support URL and email. Neither is defined anywhere in the repo yet (`manifest.yml` has no support or vendor entry and `package.json` has no `repository`/`bugs`), so both are set in the Marketplace listing.
+- [ ] **App icon and listing assets** — icon, banner and screenshots (the images above are a start).
+- [ ] **Scope justification** — the five scopes above, in Marketplace wording.
+- [ ] **Security questionnaire** — backend is one resolver and two operations; no egress.
+- [ ] **Version and changelog** — tag the release and write the first entry.
+
+## Credit
+
+Built from [forge-app-scaffold](https://github.com/agentic-ai-foundation/forge-app-scaffold): the offline Forge host, the `ForgeClient` seam, and the Vitest + Playwright gate. The ranking rules and the engine's design are documented in [docs/RANKING.md](docs/RANKING.md); the harness's in [docs/OFFLINE_MODE.md](docs/OFFLINE_MODE.md) and its own [README](static/main/src/forge-offline/README.md).
 
 ## Licence
 
