@@ -63,6 +63,16 @@ export async function toJiraApiError(
         if (typeof m === "string") errorMessages.push(m);
       }
     }
+    // Forge's own refusals (an app whose token lacks the scope an endpoint
+    // needs, say) come as `{ code, message }`, not Jira's `errorMessages`.
+    // Keeping that message is what makes such a failure explainable.
+    if (
+      typeof body.message === "string" &&
+      body.message.trim() !== "" &&
+      !errorMessages.includes(body.message)
+    ) {
+      errorMessages.push(body.message);
+    }
     if (isRecord(body.errors)) {
       for (const [k, v] of Object.entries(body.errors)) {
         if (typeof v === "string") errors[k] = v;

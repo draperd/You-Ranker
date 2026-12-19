@@ -453,7 +453,11 @@ describe("useApply", () => {
         error: {
           title: "Jira refused to rank the issues",
           messages: [
-            "You need the Schedule issues permission in these projects.",
+            expect.stringMatching(/Schedule issues permission/),
+            expect.stringMatching(
+              /Jira answered HTTP 403 for \/rest\/agile\/1\.0\/issue\/rank/
+            ),
+            "Jira said: You do not have permission to manage issues",
           ],
         },
         completedCalls: 0,
@@ -483,7 +487,13 @@ describe("useApply", () => {
         kind: "error",
         error: {
           title: "Jira refused access",
-          messages: [expect.stringMatching(/Browse projects/)],
+          messages: [
+            expect.stringMatching(/Browse projects/),
+            expect.stringMatching(
+              /Jira answered HTTP 403 for \/rest\/api\/3\/search\/jql/
+            ),
+            "Jira said: Forbidden",
+          ],
         },
         completedCalls: 0,
         calls: 0,
@@ -545,7 +555,11 @@ describe("useApply", () => {
         error: {
           title: "Jira refused to rank the issues",
           messages: [
-            "You need the Schedule issues permission in these projects.",
+            expect.stringMatching(/Schedule issues permission/),
+            expect.stringMatching(
+              /Jira answered HTTP 403 for \/rest\/agile\/1\.0\/issue\/rank/
+            ),
+            "Jira said: You do not have permission to manage issues",
           ],
         },
         completedCalls: 1,
@@ -699,7 +713,11 @@ describe("useApply", () => {
         error: {
           title: "Jira refused to rank the issues",
           messages: [
-            "You need the Schedule issues permission in these projects.",
+            expect.stringMatching(/Schedule issues permission/),
+            expect.stringMatching(
+              /Jira answered HTTP 403 for \/rest\/agile\/1\.0\/issue\/rank/
+            ),
+            "Jira said: You do not have permission to manage issues",
           ],
         },
         completedCalls: 0,

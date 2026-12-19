@@ -215,9 +215,35 @@ test("stops with the permission message on a rank 403", async ({ page }) => {
   await gotoApp(page, "?offlineFail=403:PUT%20/rest/agile/1.0/issue/rank");
   await runDefault(page);
   await page.getByTestId("apply-button").click();
-  await expect(page.getByTestId("apply-result")).toContainText(
-    "You need the Schedule issues permission in these projects."
+  const result = page.getByTestId("apply-result");
+  // The rank permission, the call that was refused (so the popup is
+  // decidable), and Jira's own words — not one generic permissions line.
+  await expect(result).toContainText("Jira refused to rank the issues");
+  await expect(result).toContainText(/Schedule issues permission/);
+  await expect(result).toContainText(
+    "Jira answered HTTP 403 for /rest/agile/1.0/issue/rank."
   );
+  await expect(result).toContainText(
+    "Jira said: [forge-offline] Injected failure for PUT /rest/agile/1.0/issue/rank"
+  );
+});
+
+test("explains a rank 401 as app access, not a missing Jira permission", async ({
+  page,
+}) => {
+  // What a live site answered before the rank scope was declared: search
+  // works, and Apply is refused with a 401 the old mapping read as a
+  // generic "Jira refused access".
+  await gotoApp(page, "?offlineFail=401:PUT%20/rest/agile/1.0/issue/rank");
+  await runDefault(page);
+  await page.getByTestId("apply-button").click();
+  const result = page.getByTestId("apply-result");
+  await expect(result).toContainText("Jira refused to rank the issues");
+  await expect(result).toContainText(
+    "Jira answered HTTP 401 for /rest/agile/1.0/issue/rank."
+  );
+  await expect(result).toContainText(/forge deploy/);
+  await expect(result).toContainText(/forge install --upgrade/);
 });
 
 test("reports the calls applied before a rank 403 stop", async ({ page }) => {
@@ -227,7 +253,7 @@ test("reports the calls applied before a rank 403 stop", async ({ page }) => {
   await runDefault(page);
   await page.getByTestId("apply-button").click();
   await expect(page.getByTestId("apply-result")).toContainText(
-    "You need the Schedule issues permission in these projects."
+    /Schedule issues permission/
   );
   await expect(page.getByTestId("apply-result")).toContainText(
     "1 of 4 rank calls were applied before the error"

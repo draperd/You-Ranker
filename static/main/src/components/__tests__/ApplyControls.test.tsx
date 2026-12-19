@@ -226,7 +226,7 @@ describe("ApplyControls", () => {
           error: {
             title: "Jira refused to rank the issues",
             messages: [
-              "You need the Schedule issues permission in these projects.",
+              "You need the Schedule issues permission (Jira's rank permission) in the projects of the issues being ranked.",
             ],
           },
           completedCalls: 0,
@@ -238,7 +238,7 @@ describe("ApplyControls", () => {
       />
     );
     expect(screen.getByTestId("apply-result")).toHaveTextContent(
-      "You need the Schedule issues permission in these projects."
+      "You need the Schedule issues permission (Jira's rank permission) in the projects of the issues being ranked."
     );
     // Nothing was applied, so there is no applied-calls line.
     expect(screen.getByTestId("apply-result")).not.toHaveTextContent(
@@ -254,7 +254,7 @@ describe("ApplyControls", () => {
           error: {
             title: "Jira refused to rank the issues",
             messages: [
-              "You need the Schedule issues permission in these projects.",
+              "You need the Schedule issues permission (Jira's rank permission) in the projects of the issues being ranked.",
             ],
           },
           completedCalls: 2,
@@ -278,7 +278,7 @@ describe("ApplyControls", () => {
           error: {
             title: "Jira refused to rank the issues",
             messages: [
-              "You need the Schedule issues permission in these projects.",
+              "You need the Schedule issues permission (Jira's rank permission) in the projects of the issues being ranked.",
             ],
           },
           completedCalls: 2,
