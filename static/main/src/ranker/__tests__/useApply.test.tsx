@@ -465,6 +465,39 @@ describe("useApply", () => {
     );
   });
 
+  it("does not explain a stale-check search 403 as the rank permission", async () => {
+    const s = setup({ applied: inOrder });
+    // The preview was built fine; the stale-check search now refuses.
+    s.jira.searchIssues.mockImplementation(async () => {
+      throw new JiraApiError("Forbidden", 403, "/rest/api/3/search/jql", [
+        "Forbidden",
+      ]);
+    });
+    const model = previewModel(["A-1", "A-2"], ["A-2", "A-1"]);
+    await act(() =>
+      s.result.current.apply({ model, jql: JQL, settings: DEFAULT_SETTINGS })
+    );
+    expect(s.result.current.state).toEqual({
+      status: "done",
+      result: {
+        kind: "error",
+        error: {
+          title: "Jira refused access",
+          messages: [expect.stringMatching(/Browse projects/)],
+        },
+        completedCalls: 0,
+        calls: 0,
+      },
+    });
+    expect(s.showFlag).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: "error",
+        title: "Jira refused access",
+        description: expect.stringContaining("Browse projects"),
+      })
+    );
+  });
+
   it("reports the calls applied before an error stop", async () => {
     // 129 moves over 3 calls; the second call throws a 403, so the apply
     // stops with the first call already in Jira.

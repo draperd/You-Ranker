@@ -62,6 +62,32 @@ describe("PreviewSummary actions", () => {
     expect(onApply).toHaveBeenCalledOnce();
   });
 
+  it("disables the actions while a flow is in flight", () => {
+    render(
+      <PreviewSummary
+        stats={stats(7, 3)}
+        applyBusy
+        onApply={vi.fn()}
+        undo={{ sameSet: true, onUndo: vi.fn() }}
+      />
+    );
+    expect(screen.getByTestId("apply-button")).toBeDisabled();
+    expect(screen.getByTestId("undo-button")).toBeDisabled();
+  });
+
+  it("keeps the actions enabled while idle", () => {
+    render(
+      <PreviewSummary
+        stats={stats(7, 3)}
+        applyBusy={false}
+        onApply={vi.fn()}
+        undo={{ sameSet: true, onUndo: vi.fn() }}
+      />
+    );
+    expect(screen.getByTestId("apply-button")).toBeEnabled();
+    expect(screen.getByTestId("undo-button")).toBeEnabled();
+  });
+
   it("offers Undo while the issue set matches the snapshot", () => {
     const onUndo = vi.fn();
     render(

@@ -75,8 +75,12 @@ export function describeRunError(e: unknown): DescribedError | null {
   };
 }
 
-/** A 403 from the rank endpoint, or Jira naming the rank permission. */
+/** The Jira rank endpoint, whose permission failures are special-cased. */
+const RANK_PATH_SUFFIX = "/issue/rank";
+
+/** A 403 from the rank endpoint, or Jira naming the rank permission there. */
 function isPermissionError(e: JiraApiError): boolean {
+  if (!e.path.endsWith(RANK_PATH_SUFFIX)) return false;
   if (e.status === 403) return true;
   return [...e.errorMessages, ...Object.values(e.errors)].some((message) =>
     /schedule issues/i.test(message)
@@ -85,9 +89,12 @@ function isPermissionError(e: JiraApiError): boolean {
 
 /**
  * The title and lines to show for a failed apply/undo, next to
- * describeJiraError's run mapping: a rank permission failure gets the
- * permission explanation; a 400 from the rank endpoint gets Jira's own
- * message (e.g. a bad anchor); the rest reuse the run mapping.
+ * describeJiraError's run mapping. Only errors from the rank endpoint get
+ * the apply-specific mappings — the flow also searches (stale check,
+ * verify), and a 403 there is a Browse-projects problem, not a rank
+ * permission one: a rank permission failure gets the permission
+ * explanation; a 400 from the rank endpoint gets Jira's own message (e.g. a
+ * bad anchor); the rest reuse the run mapping.
  */
 export function describeApplyError(e: unknown): DescribedError | null {
   if (isAbortError(e)) return null;

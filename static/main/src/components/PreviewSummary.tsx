@@ -29,6 +29,8 @@ export type PreviewSummaryProps = {
   onApply?: () => void;
   /** The Undo button; undefined hides it. */
   undo?: UndoButtonProps;
+  /** True while an apply/undo flow is in flight: the actions are disabled. */
+  applyBusy?: boolean;
 };
 
 /** The one-line summary of a preview, or the phase of the run in progress. */
@@ -41,16 +43,19 @@ export const UNDO_SET_CHANGED_EXPLANATION =
   "Undo isn't available: the issues changed since the apply.";
 
 /**
- * The one-line summary of a preview, or the phase of a run in progress —
+ * The one-line summary of a preview, or the phase of the run in progress —
  * with the preview's actions: Apply (disabled when nothing needs to move)
  * and, once an apply left a snapshot, Undo last apply (disabled, with an
- * explanation, when the current issue set no longer matches it).
+ * explanation, when the current issue set no longer matches it). While an
+ * apply or undo flow is in flight both are disabled too, matching the Run
+ * and settings controls.
  */
 export function PreviewSummary({
   phase,
   stats,
   onApply,
   undo,
+  applyBusy,
 }: PreviewSummaryProps) {
   if (stats === undefined) {
     return (
@@ -73,7 +78,7 @@ export function PreviewSummary({
           <Button
             appearance="primary"
             testId="apply-button"
-            isDisabled={stats.moved === 0}
+            isDisabled={stats.moved === 0 || applyBusy === true}
             onClick={onApply}
           >
             Apply
@@ -82,7 +87,7 @@ export function PreviewSummary({
         {undo ? (
           <Button
             testId="undo-button"
-            isDisabled={!undo.sameSet}
+            isDisabled={!undo.sameSet || applyBusy === true}
             title={
               undo.sameSet
                 ? "Restore the order from before the last apply"

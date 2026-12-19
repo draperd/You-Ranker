@@ -60,11 +60,14 @@ function RunResult({
   siteUrl,
   onApply,
   undo,
+  applyBusy,
 }: {
   state: RankerState;
   siteUrl?: string;
   onApply: (preview: PreviewRef) => void;
   undo: { sameSet: boolean; onUndo: (preview: PreviewRef) => void } | null;
+  /** True while an apply/undo flow is in flight: the actions are disabled. */
+  applyBusy: boolean;
 }) {
   switch (state.status) {
     case "idle":
@@ -81,6 +84,7 @@ function RunResult({
           <PreviewSummary
             stats={state.model.stats}
             onApply={() => onApply(state)}
+            applyBusy={applyBusy}
             undo={
               undo
                 ? {
@@ -250,6 +254,7 @@ function App({ context }: AppProps) {
           state={state}
           siteUrl={context.siteUrl}
           onApply={(ref) => void apply(ref)}
+          applyBusy={applyBusy}
           undo={
             snapshot === null
               ? null

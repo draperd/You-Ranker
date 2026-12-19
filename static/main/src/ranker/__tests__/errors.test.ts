@@ -144,6 +144,26 @@ describe("describeApplyError", () => {
     );
   });
 
+  it("does not explain a search 403 as the rank permission", () => {
+    // The flow also searches (stale check, verify): a 403 there is a
+    // Browse-projects problem, not a Schedule-issues one.
+    const search403 = jiraError(403, ["Forbidden"]);
+    expect(describeApplyError(search403)).toEqual(describeRunError(search403));
+    expect(describeApplyError(search403)).toEqual({
+      title: "Jira refused access",
+      messages: [expect.stringMatching(/Browse projects/)],
+    });
+  });
+
+  it("does not explain a permission-named message off the rank endpoint", () => {
+    const searchNamed = jiraError(403, [
+      "You do not have the Schedule issues permission.",
+    ]);
+    expect(describeApplyError(searchNamed)).toEqual(
+      describeRunError(searchNamed)
+    );
+  });
+
   it("returns null for an abort", () => {
     expect(
       describeApplyError(new DOMException("Aborted", "AbortError"))
