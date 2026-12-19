@@ -104,7 +104,7 @@ async function renderApp(options?: FakeForgeClientOptions | FakeForgeClient) {
       <RenderView />
     </ForgeClientProvider>
   );
-  await screen.findByRole("heading", { name: "You Ranker" });
+  await screen.findByTestId("you-ranker-app");
   return { ...fake, view };
 }
 
@@ -166,11 +166,14 @@ const BACKLOG_ACTION_CONTEXT = {
 };
 
 describe("App", () => {
-  it("enables theming and shows the heading", async () => {
+  it("enables theming and renders the app without a duplicate title", async () => {
     const { client } = await renderApp();
     expect(client.view.theme.enable).toHaveBeenCalled();
     expect(client.view.getContext).toHaveBeenCalled();
-    expect(screen.getByRole("heading", { name: "You Ranker" })).toBeVisible();
+    expect(screen.getByTestId("you-ranker-app")).toBeVisible();
+    expect(
+      screen.queryByRole("heading", { name: "You Ranker" })
+    ).not.toBeInTheDocument();
   });
 
   it("covers all projects on the global page and shows the empty state", async () => {

@@ -1,4 +1,4 @@
-import { expect, gotoApp, offlineOps, test } from "./fixtures";
+import { expect, gotoApp, offlineOps, test, waitForApp } from "./fixtures";
 
 // Run → Preview against the offline mock Jira, on both pages. The auto
 // fixture fails the test on any console error or unmocked route.
@@ -164,7 +164,7 @@ test("saves a new preset and survives reload", async ({ page }) => {
 
   await page.reload();
   await page.waitForLoadState("networkidle");
-  await expect(page.getByRole("heading", { name: "You Ranker" })).toBeVisible();
+  await waitForApp(page);
   await expect(page.getByTestId("preset-select--control")).toContainText(
     "My test preset"
   );

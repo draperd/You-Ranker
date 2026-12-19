@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Heading from "@atlaskit/heading";
 import Button from "@atlaskit/button/new";
 import { Box, Inline, Stack, Text } from "@atlaskit/primitives";
 import SectionMessage from "@atlaskit/section-message";
@@ -279,9 +278,8 @@ function App({ context }: AppProps) {
   }, [forgeClient]);
 
   return (
-    <Box padding="space.250">
+    <Box testId="you-ranker-app" padding="space.250">
       <Stack space="space.250">
-        <Heading size="large">You Ranker</Heading>
         <Text as="p">
           Re-rank Jira issues in one click: Done, then In Progress, then To Do,
           respecting Blocks links.
