@@ -13,7 +13,14 @@ import {
 export type RankerState =
   | { status: "idle" }
   | { status: "running"; phase: RunPhase }
-  | { status: "preview"; model: PreviewModel }
+  | {
+      status: "preview";
+      model: PreviewModel;
+      /** The JQL the preview was run with, so Apply/Verify/Undo can re-search. */
+      jql: string;
+      /** The settings the preview was run with. */
+      settings: RankerSettings;
+    }
   | { status: "error"; error: DescribedError };
 
 export interface UseRankerOptions {
@@ -27,6 +34,11 @@ export interface UseRanker {
   run(jql: string, settings: RankerSettings): Promise<void>;
   /** Aborts the current run, if any, and goes back to idle. */
   cancel(): void;
+  /**
+   * Adopts a model re-run by the apply flow (a stale re-plan, a verify or an
+   * undo's fresh order) as the current preview, keeping its JQL and settings.
+   */
+  adopt(model: PreviewModel, jql: string, settings: RankerSettings): void;
 }
 
 /** The typed Jira client over the Forge client's requestJira, memoised. */
@@ -72,7 +84,9 @@ export function useRanker({ jira, storage }: UseRankerOptions): UseRanker {
             if (!signal.aborted) setState({ status: "running", phase });
           },
         });
-        if (!signal.aborted) setState({ status: "preview", model });
+        if (!signal.aborted) {
+          setState({ status: "preview", model, jql, settings });
+        }
       } catch (e) {
         if (signal.aborted) return;
         const error = describeRunError(e);
@@ -94,5 +108,12 @@ export function useRanker({ jira, storage }: UseRankerOptions): UseRanker {
     setState({ status: "idle" });
   }, []);
 
-  return { state, run, cancel };
+  const adopt = useCallback(
+    (model: PreviewModel, jql: string, settings: RankerSettings) => {
+      setState({ status: "preview", model, jql, settings });
+    },
+    []
+  );
+
+  return { state, run, cancel, adopt };
 }

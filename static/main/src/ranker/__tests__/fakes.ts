@@ -6,6 +6,8 @@ import type {
   JiraApi,
   JiraIssue,
   JiraIssueLink,
+  RankRequest,
+  RankResult,
   SearchOptions,
   SearchResult,
   StatusCategoryKey,
@@ -136,6 +138,8 @@ export type FakeJiraOptions = {
   truncated?: boolean;
   changelogs?: Record<string, ChangelogHistory[]>;
   linkTypes?: IssueLinkType[];
+  /** Overrides the default "must not be called" rankIssues (see scriptedRank). */
+  rankIssues?: JiraApi["rankIssues"];
 };
 
 export function fakeJira({
@@ -143,6 +147,7 @@ export function fakeJira({
   truncated = false,
   changelogs = {},
   linkTypes = LINK_TYPES,
+  rankIssues,
 }: FakeJiraOptions) {
   return {
     searchIssues: vi.fn(
@@ -165,10 +170,68 @@ export function fakeJira({
       }
       return result;
     }),
-    rankIssues: vi.fn(async () => {
-      throw new Error("rankIssues must not be called");
-    }),
+    rankIssues:
+      rankIssues ??
+      vi.fn(async () => {
+        throw new Error("rankIssues must not be called");
+      }),
   } satisfies JiraApi;
+}
+
+/** One scripted rank call: what it answers, or what it throws. */
+export type ScriptedRankStep = { result: RankResult } | { error: unknown };
+
+/** `rankIssues` answering `{ ok: true }`. */
+export const RANK_OK: ScriptedRankStep = { result: { ok: true, failures: [] } };
+
+/** `rankIssues` answering a 207 with these per-issue failures. */
+export const rankFailure = (
+  issueKey: string,
+  errors: string[],
+  status = 400
+): ScriptedRankStep => ({
+  result: {
+    ok: false,
+    failures: [{ issueKey, status, errors }],
+  },
+});
+
+export type ScriptedRank = {
+  /** The fake rankIssues, for FakeJiraOptions.rankIssues. */
+  fn: JiraApi["rankIssues"];
+  /** Every request, in call order. */
+  requests: RankRequest[];
+  /** `calls` completed so far and the highest simultaneous in-flight count. */
+  stats: { calls: number; maxInFlight: number };
+};
+
+/**
+ * A controllable rankIssues fake: the Nth call follows the Nth scripted step
+ * (further calls answer `{ ok: true }`), every call defers one microtask so
+ * concurrency is observable, and stats track the in-flight count.
+ */
+export function scriptedRank(
+  steps: readonly ScriptedRankStep[] = [],
+  fallback: ScriptedRankStep = RANK_OK
+): ScriptedRank {
+  const requests: RankRequest[] = [];
+  const stats = { calls: 0, maxInFlight: 0 };
+  let inFlight = 0;
+  const fn = vi.fn(async (req: RankRequest): Promise<RankResult> => {
+    requests.push(req);
+    inFlight++;
+    stats.calls++;
+    stats.maxInFlight = Math.max(stats.maxInFlight, inFlight);
+    try {
+      await Promise.resolve();
+      const step = steps[requests.length - 1] ?? fallback;
+      if ("error" in step) throw step.error;
+      return step.result;
+    } finally {
+      inFlight--;
+    }
+  });
+  return { fn, requests, stats };
 }
 
 export function memoryStorage(persistent = true): RunRankerStorage {

@@ -7,6 +7,7 @@
 // they would wipe state a test means to keep across a reload. Use
 // resetOfflineStorage() for a mid-test wipe instead.
 import { test as base, expect, type Page } from "@playwright/test";
+import { INITIAL_RANK } from "../static/main/src/offline-fixtures/jira/dataset";
 
 export { expect };
 
@@ -142,4 +143,37 @@ export async function resetOfflineStorage(page: Page): Promise<void> {
     }
     hooks.resetOfflineStorage();
   });
+}
+
+/**
+ * Swaps two issue keys in the mock Jira's stored rank order (re-read on every
+ * request, so no reload is needed) — e.g. to make a preview go stale. The
+ * order is only written to localStorage once something ranks, so a missing
+ * entry starts from the dataset's INITIAL_RANK.
+ */
+export async function swapMockRankKeys(
+  page: Page,
+  a: string,
+  b: string
+): Promise<void> {
+  await page.evaluate(
+    ({ ka, kb, initial }) => {
+      const key = "forge-offline:kvs:you-ranker:mock-jira";
+      const raw = window.localStorage.getItem(key);
+      const parsed =
+        raw === null
+          ? { version: 1 as const, order: initial }
+          : (JSON.parse(raw) as { version: number; order: string[] });
+      const order = [...parsed.order];
+      const ia = order.indexOf(ka);
+      const ib = order.indexOf(kb);
+      if (ia === -1 || ib === -1) {
+        throw new Error(`key not in the mock order: ${ka} / ${kb}`);
+      }
+      order[ia] = kb;
+      order[ib] = ka;
+      window.localStorage.setItem(key, JSON.stringify({ version: 1, order }));
+    },
+    { ka: a, kb: b, initial: INITIAL_RANK }
+  );
 }
