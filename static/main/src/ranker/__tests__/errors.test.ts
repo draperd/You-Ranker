@@ -39,9 +39,13 @@ const RANK_NEED =
 
 const RANK_DETAIL = "Jira answered HTTP 403 for /rest/agile/1.0/issue/rank.";
 
-/** The hint a 401 gets: the app's own access, not the user's permissions. */
-const APP_ACCESS_HINT =
-  /401 means Jira refused the app's own access.*forge install --upgrade/;
+/** The line a 401 leads with: the app's own access, not the user's. */
+const APP_ACCESS_LEAD =
+  "Jira refused the app's own access to this call, not your Jira permissions.";
+
+/** The fix a 401 names for a missing scope on the installed app. */
+const APP_ACCESS_FIX =
+  /installed app may lack the scope.*forge deploy.*forge install --upgrade/;
 
 describe("describeRunError", () => {
   it("shows Jira's own messages for a 400", () => {
@@ -62,16 +66,35 @@ describe("describeRunError", () => {
     });
   });
 
-  it.each([401, 403])("explains a search %i as Browse projects", (status) => {
-    expect(describeRunError(jiraError(status, ["Forbidden"]))).toEqual({
+  it("explains a search 403 as Browse projects", () => {
+    // A 403 is genuinely the signed-in user's permission, so it still leads
+    // with what the call needed.
+    expect(describeRunError(jiraError(403, ["Forbidden"]))).toEqual({
       title: "Jira refused access",
       messages: [
         "You need the Browse projects permission on the issues these calls cover.",
-        `Jira answered HTTP ${status} for /rest/api/3/search/jql.`,
+        "Jira answered HTTP 403 for /rest/api/3/search/jql.",
         "Jira said: Forbidden",
-        ...(status === 401 ? [expect.stringMatching(APP_ACCESS_HINT)] : []),
       ],
     });
+  });
+
+  it("leads a search 401 with the app's own access, not Browse projects", () => {
+    const messages = describeRunError(jiraError(401, ["Forbidden"]))?.messages;
+    expect(describeRunError(jiraError(401, ["Forbidden"]))).toEqual({
+      title: "Jira refused access",
+      messages: [
+        APP_ACCESS_LEAD,
+        "Jira answered HTTP 401 for /rest/api/3/search/jql.",
+        "Jira said: Forbidden",
+        expect.stringMatching(APP_ACCESS_FIX),
+        // The permission need survives only as a fallback, after the fix.
+        expect.stringMatching(
+          /^If the app's scope is already granted.*Browse projects/
+        ),
+      ],
+    });
+    expect(messages?.[0]).not.toMatch(/Browse projects/);
   });
 
   it("names the scope and step that fix an app-level 401", () => {
@@ -192,17 +215,23 @@ describe("describeApplyError", () => {
     });
   });
 
-  it("explains a rank 401 as the rank permission too", () => {
+  it("leads a rank 401 with app access, not the rank permission", () => {
     // The live failure this mapping exists for: Jira refuses the rank call
-    // with a 401, which used to be read as a generic "Jira refused access".
-    expect(describeApplyError(rankError(401))).toEqual({
+    // with a 401. That is the app's missing scope, so the rank permission is
+    // only a fallback — leading with it sent people to project permissions.
+    const described = describeApplyError(rankError(401));
+    expect(described).toEqual({
       title: "Jira refused to rank the issues",
       messages: [
-        RANK_NEED,
+        APP_ACCESS_LEAD,
         "Jira answered HTTP 401 for /rest/agile/1.0/issue/rank.",
-        expect.stringMatching(APP_ACCESS_HINT),
+        expect.stringMatching(APP_ACCESS_FIX),
+        expect.stringMatching(
+          /^If the app's scope is already granted.*Schedule issues permission/
+        ),
       ],
     });
+    expect(described?.messages[0]).not.toMatch(/Schedule issues permission/);
   });
 
   it("recognises the permission by Jira's own message", () => {

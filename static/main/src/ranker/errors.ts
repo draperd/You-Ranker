@@ -81,21 +81,39 @@ function accessNeed(path: string): string {
  * A 401 is not a user's Jira permission: Jira answers 401 when the app's own
  * authorization is refused — most often because the installed app's scopes
  * are older than the app, so a Forge app can be deployed with a permission
- * its installed copy was never granted. Saying so turns a puzzling refusal
- * into the step that fixes it.
+ * its installed copy was never granted. This leads the message, so the reader
+ * goes to the fix (a redeploy and upgrade) rather than back to project
+ * permissions.
  */
-const APP_ACCESS_HINT =
-  "A 401 means Jira refused the app's own access to that call rather than your Jira permissions: the installed app may lack the scope it needs, which an admin fixes by running forge deploy and then forge install --upgrade.";
+const APP_ACCESS_LEAD =
+  "Jira refused the app's own access to this call, not your Jira permissions.";
+
+/** The step that grants a missing scope to the installed copy of the app. */
+const APP_ACCESS_FIX =
+  "The installed app may lack the scope it needs; an admin fixes that by running forge deploy and then forge install --upgrade.";
+
+/**
+ * A 401 can still be a user-permission problem on some endpoints, so the
+ * endpoint's need is kept as a fallback after the app-access explanation —
+ * never as the headline that hides it.
+ */
+const appAccessFallback = (path: string): string =>
+  `If the app's scope is already granted, check the user's own Jira permission: ${accessNeed(path)}`;
 
 /** A 401 or 403: what the call needed, what Jira said, how to fix it. */
 function describeAccessError(e: JiraApiError): DescribedError {
+  // A 401 is about the app's own access, so it leads with that; a 403 is the
+  // signed-in user's permission, so it leads with what the call needed.
+  const isAppAccess = e.status === 401;
   const messages = [
-    accessNeed(e.path),
+    isAppAccess ? APP_ACCESS_LEAD : accessNeed(e.path),
     `Jira answered HTTP ${e.status} for ${e.path}.`,
   ];
   const said = saidMessages(e);
   if (said.length > 0) messages.push(`Jira said: ${said.join(" ")}`);
-  if (e.status === 401) messages.push(APP_ACCESS_HINT);
+  if (isAppAccess) {
+    messages.push(APP_ACCESS_FIX, appAccessFallback(e.path));
+  }
   return {
     title: isRankPath(e.path)
       ? "Jira refused to rank the issues"
