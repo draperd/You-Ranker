@@ -257,9 +257,11 @@ target order and `movedKeys.length` is the proven minimum.
 
 `applyMoves(order, moves)` simulates Jira precisely — remove the listed
 issues, reinsert them as one block immediately after (or before) the anchor —
-so the plan can be *proved* rather than assumed. The test asserts
-`applyMoves(baseline, plan.moves)` equals the target, and the app uses the same
-function for its internal re-plan check.
+so the plan can be *proved* rather than assumed. The tests use it to prove the
+plan: `applyMoves(baseline, plan.moves)` must equal the target. The app itself
+never calls it; its pre-apply stale check and its post-apply verification
+search again and recompute the order instead (see
+[`ranker/useApply.ts`](../static/main/src/ranker/useApply.ts)).
 
 Undo needs no separate algorithm: the app snapshots the order before applying
 and undoes with `planMoves(orderAfterApply, snapshot)`.

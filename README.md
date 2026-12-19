@@ -54,6 +54,8 @@ Your JQL's own `ORDER BY` is replaced by `ORDER BY Rank ASC`: ranking only makes
 | --- | --- | --- |
 | **Link types** | `Blocks` | Which Jira link types are treated as "A must come before B". Every other type is ignored. |
 | **To Do order** | **Dates** | How the To Do tier is ordered: *Keep current rank*, *Priority*, *Dates* (start date, else due date, earliest first, undated last) or *Created* (when it entered To Do). |
+| **Start date field** | *(none)* | For the *Dates* order: the Jira field id of the start date, e.g. `customfield_10015`. Blank means "no start date". Field ids differ per site, so it starts unset. Only shown when To Do order is *Dates*. |
+| **End date field** | `duedate` | For the *Dates* order: the Jira field id of the end date. Leave one of the two blank to order by the other date only. Only shown when To Do order is *Dates*. |
 | **Inversions** | **Pull blockers up** | What to do when a blocker sits in a later tier than the work it blocks: *Warn*, or pull the blocker up directly above its blocked issue. |
 | **Max issues** | `5000` | Hard cap on one run, with a warning when it bites. |
 
@@ -199,7 +201,7 @@ Not submitted yet — this is the list of what a Marketplace listing still needs
 
 - [ ] **Privacy policy** — state that the app stores the user's presets and settings in the app's Forge storage, keeps disposable caches in the browser, and transmits nothing off the Atlassian site.
 - [ ] **Data residency** — none declared: all data stays in the customer's Atlassian cloud and the app's Forge storage.
-- [ ] **Support contact** — a real support URL and email (currently a placeholder).
+- [ ] **Support contact** — a support URL and email. Neither is defined anywhere in the repo yet (`manifest.yml` has no support or vendor entry and `package.json` has no `repository`/`bugs`), so both are set in the Marketplace listing.
 - [ ] **App icon and listing assets** — icon, banner and screenshots (the images above are a start).
 - [ ] **Scope justification** — the five scopes above, in Marketplace wording.
 - [ ] **Security questionnaire** — backend is one resolver and two operations; no egress.
