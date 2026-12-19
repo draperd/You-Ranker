@@ -20,6 +20,12 @@ export const context = {
   extension: { type: "jira:globalPage" },
   // Mirrors manifest.yml permissions.scopes.
   permissions: {
-    scopes: ["read:jira-work", "write:jira-work", "storage:app"],
+    scopes: [
+      "read:jira-work",
+      "write:jira-work",
+      "storage:app",
+      "read:board-scope.admin:jira-software",
+      "read:sprint:jira-software",
+    ],
   },
 } satisfies FullContext;

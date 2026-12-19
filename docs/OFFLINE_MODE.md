@@ -332,7 +332,7 @@ Then:
 
 ### Dataset
 
-- Projects **YR** (id 10000) and **OPS** (10001). Sprint 1 "YR Sprint 1" is active, sprint 2 is future.
+- Projects **YR** (id 10000) and **OPS** (10001). Sprint 1 "YR Sprint 1" is active, sprint 2 is future. Boards: **1** is a scrum board ranking by saved filter **10001** (project YR); **2** is a simple board with **no filter**, for the "board has no filter" fallback (`/rest/agile/1.0/board/{id}/configuration`, see the [backlog and sprint actions](#backlog-and-sprint-actions-y08)).
 - Statuses: To Do and Selected (category `new`), In Progress and In Review (`indeterminate`), Done and Closed (`done`). Priorities Highest, High, Medium, Low, Lowest (ids 1-5, in that order). Link types Blocks (`blocks` / `is blocked by`) and Relates.
 - 40 issues (YR-1..YR-28, OPS-1..OPS-12; ids are numeric strings: YR-n is 10100+n, OPS-n is 10200+n): 19 in sprint 1, 9 in sprint 2, 12 in no sprint. Every issue has every field the client asks for; each link appears on both issues (`outwardIssue` on the blocker, `inwardIssue` on the blocked one).
 - The initial rank order, `INITIAL_RANK`, is deliberately jumbled (blocked issues often rank above their blockers).
@@ -357,6 +357,7 @@ Keywords and field names are case-insensitive; values are bare or quoted (`'...'
 
 - `project = YR`, `!=`, `in (YR, OPS)`, `not in (...)`: by key, id or name.
 - `sprint in openSprints()` (also `futureSprints()`, `closedSprints()`, `not in`), `sprint = 2` (id or name), `!=`, `in (...)`, `sprint is EMPTY`, `sprint is not EMPTY`. As in Jira, `!=` and `not in` never match an issue in no sprint.
+- `filter = 10001` (a saved filter's id), `!=`, `in (...)`, `not in (...)`: matched by the filter's project set (dataset `filters`), as the backlog action's "Whole backlog" preset uses. A sprint function (`filter in openSprints()`) answers `Unable to find JQL function ...`.
 - `statusCategory = "In Progress"` / `!=` / `in` / `not in`: by name (To Do, In Progress, Done) or key (`new`, `indeterminate`, `done`).
 - `issuetype = Sub-task` (or `Subtask`, or `type`) / `!=` / `in` / `not in`.
 - `issuetype in subTaskIssueTypes()` / `not in` (the sub-task types), and `standardIssueTypes()` (every other type), as the default presets use. Other functions answer `Unable to find JQL function 'name()' for the field 'issuetype'.`
@@ -376,6 +377,8 @@ Anything else answers **400** `{ errorMessages: [message], errors: {} }`, with J
 | `GET /rest/api/3/issueLinkType` | `{ issueLinkTypes }`. |
 | `POST /rest/api/3/changelog/bulkfetch` | Body `{ issueIdsOrKeys (1-1000), fieldIds?, maxResults?, nextPageToken? }`. `{ issueChangeLogs: [{ issueId, changeHistories }], nextPageToken? }`, keyed by numeric issue id; items are filtered by `fieldIds`, and issues with no (matching) history or unknown ids/keys are left out. |
 | `PUT /rest/agile/1.0/issue/rank` | Body `{ issues (1-50 keys or ids), rankAfterIssue \| rankBeforeIssue }`. Jira's semantics: the issues are taken out and put back as one block, in the given order (repeats dropped), right after `rankAfterIssue` or right before `rankBeforeIssue`. Answers 204. Both anchors or neither, an unknown issue or anchor, or the anchor among the issues is a 400. |
+| `GET /rest/agile/1.0/board/{boardId}/configuration` | The board's configuration, reduced to what the app reads: `{ id, name, type, filter }`, with `filter: null` for a board that has none (board 2). An unknown board answers **404**, like Jira. |
+| `GET /rest/agile/1.0/board/{boardId}/sprint` | The board's sprints, agile-paged (`values`, `maxResults`, `total`, `isLast`; default and cap 50). `?state=active` (repeatable or comma-separated) filters by state. An unknown board answers **404**. |
 
 Any other request gets the harness's 404 and `No mock for ...` warning (see [Unknown routes](#unknown-routes)).
 
@@ -479,3 +482,35 @@ npx playwright test e2e/shell.spec.ts     # one file (add --headed or --debug if
 - **Runtime failures:** `window.__forgeOffline.setFailures(["503:POST /rest/api/3/search/jql"])` in `page.evaluate` makes matching REST calls fail without a reload, so app state survives; `await clearFailures(page)` drops them again.
 - **Known defects are documented with `test.fail()`, not skipped.** Playwright counts such a test as passing while it fails, and reports "unexpectedly passed" once the fix lands, which is the cue to remove the `test.fail()`.
 - Before pushing, run `npm run test:e2e` at least twice. Also run `npm run lint && npm run typecheck`: `e2e/` has its own `tsconfig.json`, and the root `typecheck` script includes it.
+
+## Backlog and sprint actions (Y08)
+
+You Ranker is also a `jira:backlogAction` (the backlog's more-actions ••• menu) and a `jira:sprintAction` (a sprint card's ••• menu), each opening the app as a modal.
+
+**Emulating the context.** The ctx URL overrides in §3.7 deliver the action extension contexts, ids as strings exactly as Jira documents them:
+
+```
+?ctx.extension.type=jira:sprintAction&ctx.extension.project.id=10000&ctx.extension.project.key=YR&ctx.extension.board.id=1&ctx.extension.board.type=scrum&ctx.extension.sprint.id=1&ctx.extension.sprint.state=active
+?ctx.extension.type=jira:backlogAction&ctx.extension.project.id=10000&ctx.extension.project.key=YR&ctx.extension.board.id=1&ctx.extension.board.type=scrum
+```
+
+In those contexts the app preselects a transient `context:` preset (the sprint, or the board's backlog), shows a Close button, and preselects the moved-only diff. `view.close()` is not closable in the top frame (the same behaviour as a Jira page), so the button reports the failure inline and as a flag — open a modal to see it actually close.
+
+**Self-modal dev hook.** On the backlog/sprint pages there is no Jira menu, so the offline boot exposes a dev-only hook (it lives in the `import.meta.env.MODE === "offline"` branch, so it never ships):
+
+```js
+await page.evaluate(() => window.__youRankerOffline.openSelfModal());
+```
+
+The app's own modal reuses the current URL, so the ctx overrides (and `extension.modal`) propagate into the frame — a closable frame in which the Close button works. See `e2e/backlog-action.spec.ts`.
+
+**Board endpoints.** The backlog action reads the board, so the mock serves both agile GETs (`src/offline-fixtures/jira/routes.ts`):
+
+| Endpoint | Answer |
+| --- | --- |
+| `GET /rest/agile/1.0/board/{boardId}/configuration` | the board and its `filter` (`null` for board 2, which has none, to exercise the fallback) |
+| `GET /rest/agile/1.0/board/{boardId}/sprint` | the board's sprints, agile-paged; `?state=active` filters them |
+
+An unknown board answers 404 like Jira. Use the generic failure knob for the fallback paths, e.g. `?offlineFail=403:GET%20/rest/agile/1.0/board/1/configuration`, which turns the board's filter into the project fallback plus a notice.
+
+**`filter` in the JQL subset.** See §"JQL subset": `filter = <id>` (also `!=`, `in`, `not in`) maps a saved filter's id (dataset `filters`, e.g. 10001 → project `YR`) to that filter's project set.

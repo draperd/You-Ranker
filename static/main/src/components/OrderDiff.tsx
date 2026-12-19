@@ -19,6 +19,12 @@ export type OrderDiffProps = {
   after: string[];
   /** The site to link issue keys into (see IssueKeyLink). */
   siteUrl?: string;
+  /**
+   * Whether the "Show moved only" filter starts checked. The backlog and
+   * sprint action modals start it checked (Y08): their viewport is small and
+   * the moves are the point there.
+   */
+  defaultMovedOnly?: boolean;
 };
 
 /** One row of a column: position, tier, key, summary, status, priority. */
@@ -172,8 +178,14 @@ function DiffColumn({
  * with a "Show moved only" filter and, per column, pagination. Stacked on
  * narrow screens via styles.css (xcss can't express media queries).
  */
-export function OrderDiff({ issues, before, after, siteUrl }: OrderDiffProps) {
-  const [movedOnly, setMovedOnly] = useState(false);
+export function OrderDiff({
+  issues,
+  before,
+  after,
+  siteUrl,
+  defaultMovedOnly = false,
+}: OrderDiffProps) {
+  const [movedOnly, setMovedOnly] = useState(defaultMovedOnly);
   const entriesOf = (keys: string[]) =>
     keys
       .map((key, index) => ({ issue: issues[key], position: index + 1 }))

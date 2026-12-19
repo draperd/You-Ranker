@@ -120,6 +120,51 @@ async function presetLoaded(name: string) {
 const contextWith = (extension: Record<string, unknown>) =>
   ({ extension }) as unknown as FullContext;
 
+/** The board endpoints the backlog action reads (Y08). */
+function boardJira(
+  searches: Searches,
+  {
+    configuration = () =>
+      json({
+        id: 1,
+        name: "YR board",
+        type: "scrum",
+        filter: { id: "10001", name: "YR issues" },
+      }),
+    sprints = () =>
+      json({
+        values: [{ id: 7, name: "Sprint 7" }],
+        startAt: 0,
+        maxResults: 50,
+        total: 1,
+        isLast: true,
+      }),
+  }: { configuration?: () => Response; sprints?: () => Response } = {}
+) {
+  const base = jiraRoutes(searches);
+  return (path: string, init?: RequestInit): Response => {
+    if (path === "/rest/agile/1.0/board/1/configuration") {
+      return configuration();
+    }
+    if (path.startsWith("/rest/agile/1.0/board/1/sprint")) return sprints();
+    return base(path, init);
+  };
+}
+
+// The documented action contexts: ids arrive as strings.
+const SPRINT_ACTION_CONTEXT = {
+  type: "jira:sprintAction",
+  project: { key: "YR", id: "10000", type: "software" },
+  board: { id: "1", type: "scrum" },
+  sprint: { id: "7", state: "active" },
+};
+
+const BACKLOG_ACTION_CONTEXT = {
+  type: "jira:backlogAction",
+  project: { key: "YR", id: "10000", type: "software" },
+  board: { id: "1", type: "scrum" },
+};
+
 describe("App", () => {
   it("enables theming and shows the heading", async () => {
     const { client } = await renderApp();
@@ -133,6 +178,8 @@ describe("App", () => {
     expect(screen.getByText("All projects")).toBeVisible();
     expect(screen.getByText("Pick a preset and press Run")).toBeVisible();
     await presetLoaded("My open sprints");
+    // Close is the action modals' own: a page has Jira's own chrome.
+    expect(screen.queryByTestId("close-button")).not.toBeInTheDocument();
   });
 
   it("names the project on the project page, with its sprint preset", async () => {
@@ -145,6 +192,7 @@ describe("App", () => {
     expect(screen.getByText("Project YR")).toBeVisible();
     expect(screen.queryByText("All projects")).not.toBeInTheDocument();
     await presetLoaded("Current sprint (YR)");
+    expect(screen.queryByTestId("close-button")).not.toBeInTheDocument();
   });
 
   it("falls back to all projects when the project page has no key", async () => {
@@ -427,6 +475,124 @@ describe("App", () => {
     ).toBeVisible();
     expect(searches[0]?.jql).toBe("project = YR ORDER BY Rank ASC");
   });
+
+  it("opens the sprint action on the sprint it was invoked on", async () => {
+    const searches: Searches = [];
+    const fake = createFakeForgeClient({
+      extension: SPRINT_ACTION_CONTEXT,
+      requestJira: boardJira(searches),
+    });
+    const { client } = await renderApp(fake);
+    expect(screen.getByText("Sprint")).toBeVisible();
+    await presetLoaded("This sprint");
+    expect(screen.getByLabelText("JQL", { exact: true })).toHaveValue(
+      "sprint = 7 AND issuetype not in subTaskIssueTypes()"
+    );
+    // The sprint action's preset comes from the context: no Jira call until
+    // Run, and no board endpoint either.
+    expect(client.requestJira).not.toHaveBeenCalled();
+
+    fireEvent.click(runButton());
+    expect(
+      await screen.findByText("2 issues · 1 to move · 1 rank calls")
+    ).toBeVisible();
+    expect(searches[0]?.jql).toBe(
+      "sprint = 7 AND issuetype not in subTaskIssueTypes() ORDER BY Rank ASC"
+    );
+    // The action modals open with the diff filtered to the moved issues.
+    expect(
+      screen.getByRole("checkbox", { name: "Show moved only" })
+    ).toBeChecked();
+    expect(
+      within(screen.getByRole("list", { name: "Before" })).getAllByRole(
+        "listitem"
+      )
+    ).toHaveLength(1);
+  });
+
+  it("opens the backlog action on the board's filter", async () => {
+    const searches: Searches = [];
+    const fake = createFakeForgeClient({
+      extension: BACKLOG_ACTION_CONTEXT,
+      requestJira: boardJira(searches),
+    });
+    const { client } = await renderApp(fake);
+    expect(screen.getByText("Board backlog")).toBeVisible();
+    await presetLoaded("Whole backlog");
+    expect(screen.getByLabelText("JQL", { exact: true })).toHaveValue(
+      "filter = 10001 AND (sprint in openSprints() OR sprint is EMPTY) AND statusCategory != Done AND issuetype not in subTaskIssueTypes()"
+    );
+    expect(
+      screen.queryByTestId("context-preset-notice")
+    ).not.toBeInTheDocument();
+    // requestJira takes a path or a { path, contextAri } target.
+    const paths = vi
+      .mocked(client.requestJira)
+      .mock.calls.map(([target]) =>
+        typeof target === "string" ? target : target.path
+      );
+    expect(paths).toContain("/rest/agile/1.0/board/1/configuration");
+    expect(
+      paths.some((path) => path.startsWith("/rest/agile/1.0/board/1/sprint"))
+    ).toBe(true);
+  });
+
+  it.each([
+    [
+      "the board configuration is denied",
+      () => json({ errorMessages: ["No permission"] }, 403),
+    ],
+    [
+      "the board has no saved filter",
+      () =>
+        json({
+          id: 2,
+          name: "OPS simple board",
+          type: "simple",
+          filter: null,
+        }),
+    ],
+  ])(
+    "falls back to the project when %s",
+    async (_name, configuration: () => Response) => {
+      const fake = createFakeForgeClient({
+        extension: BACKLOG_ACTION_CONTEXT,
+        requestJira: boardJira([], { configuration }),
+      });
+      await renderApp(fake);
+      await presetLoaded("Whole backlog");
+      expect(screen.getByLabelText("JQL", { exact: true })).toHaveValue(
+        "project = YR AND (sprint in openSprints() OR sprint is EMPTY) AND statusCategory != Done AND issuetype not in subTaskIssueTypes()"
+      );
+      expect(screen.getByTestId("context-preset-notice")).toHaveTextContent(
+        "Board filter unavailable — ranking by project instead"
+      );
+    }
+  );
+
+  it("closes the action modal, and says so when Jira won't", async () => {
+    const fake = createFakeForgeClient({
+      extension: SPRINT_ACTION_CONTEXT,
+      requestJira: boardJira([]),
+    });
+    await renderApp(fake);
+    fireEvent.click(screen.getByTestId("close-button"));
+    await waitFor(() =>
+      expect(fake.client.view.close).toHaveBeenCalledTimes(1)
+    );
+    expect(screen.queryByTestId("close-error")).not.toBeInTheDocument();
+
+    vi.mocked(fake.client.view.close).mockRejectedValueOnce(
+      new Error("The view is not closable.")
+    );
+    fireEvent.click(screen.getByTestId("close-button"));
+    expect(await screen.findByTestId("close-error")).toHaveTextContent(
+      "Couldn't close the dialog: The view is not closable."
+    );
+    expect(fake.client.showFlag).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "you-ranker-close-failed", type: "error" })
+    );
+  });
 });
 
 describe("scopeLabel", () => {
@@ -438,6 +604,8 @@ describe("scopeLabel", () => {
     [{ type: "jira:projectPage", project: null }, "All projects"],
     [{ type: "jira:projectPage", project: {} }, "All projects"],
     [{ type: "jira:globalPage", project: { key: "YR" } }, "All projects"],
+    [{ type: "jira:backlogAction", board: { id: "1" } }, "Board backlog"],
+    [{ type: "jira:sprintAction", sprint: { id: "7" } }, "Sprint"],
   ])("labels %j as %s", (extension, label) => {
     expect(scopeLabel(contextWith(extension))).toBe(label);
   });

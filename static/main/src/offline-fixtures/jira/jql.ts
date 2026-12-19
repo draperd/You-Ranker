@@ -3,7 +3,7 @@ import type { MockDataset, MockIssue } from "./dataset";
 
 // The JQL subset the offline mock Jira understands (docs/OFFLINE_MODE.md
 // "Offline mock Jira"): a tokenizer and a recursive-descent parser with
-// OR < AND < NOT < parentheses, over project, sprint, statusCategory,
+// OR < AND < NOT < parentheses, over project, sprint, filter, statusCategory,
 // issuetype and key clauses, and an optional trailing ORDER BY Rank ASC.
 // Anything else throws a JqlError with a Jira-like message, which the search
 // route answers as 400.
@@ -295,6 +295,7 @@ export function parseJql(
 const KNOWN_FIELDS = new Set([
   "project",
   "sprint",
+  "filter",
   "statuscategory",
   "issuetype",
   "type",
@@ -437,6 +438,8 @@ function compileClause(
       );
     case "sprint":
       return compileSprintClause(dataset, operator, value);
+    case "filter":
+      return compileFilterClause(dataset, operator, value);
     default:
       throw new JqlError(
         `Field '${fieldText}' does not exist or you do not have permission to view it.`
@@ -473,6 +476,43 @@ function compileIssueTypeFunction(
   return operator === "in"
     ? (issue) => ids.has(issue.fields.issuetype.id)
     : (issue) => !ids.has(issue.fields.issuetype.id);
+}
+
+/**
+ * `filter = <id>` (and `!=`, `in`, `not in`): the saved filter's project set,
+ * matched against each issue's project. As in Jira, the value is the filter's
+ * id, not its name.
+ */
+function compileFilterClause(
+  dataset: MockDataset,
+  operator: Operator,
+  value: Value
+): JqlPredicate {
+  if (value.kind === "function") {
+    throw new JqlError(
+      `Unable to find JQL function '${value.name}()' for the field 'filter'.`
+    );
+  }
+  const items =
+    value.kind === "list"
+      ? value.items
+      : value.kind === "value"
+        ? [value]
+        : null;
+  if (items === null) throw unsupportedOperator(operator, "filter");
+  const projects = new Set<string>();
+  for (const { text } of items) {
+    const filter = dataset.filters.find((f) => String(f.id) === text);
+    if (!filter) throw valueError(text, "filter");
+    for (const key of filter.projectKeys) projects.add(key);
+  }
+  if (operator === "=" || operator === "in") {
+    return (issue) => projects.has(issue.projectKey);
+  }
+  if (operator === "!=" || operator === "not in") {
+    return (issue) => !projects.has(issue.projectKey);
+  }
+  throw unsupportedOperator(operator, "filter");
 }
 
 function compileSprintClause(

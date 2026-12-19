@@ -24,6 +24,15 @@ export type PresetBarProps = {
   initialPresets: Preset[];
   /** Initially selected preset id, or null. */
   initialSelectedId: string | null;
+  /**
+   * Transient, context-driven presets (the backlog/sprint actions' defaults,
+   * see ranker/contextPresets.ts): shown ahead of the saved ones and
+   * selectable, but never written to the store. Save/Rename/Delete stay
+   * disabled while one is selected; "Save as" persists it explicitly.
+   */
+  contextPresets?: Preset[];
+  /** A user-visible notice set when a context preset had to fall back. */
+  contextNotice?: string | null;
   /** Whether a run is in progress. */
   running: boolean;
   /** Called when the user wants to run the current JQL. */
@@ -52,6 +61,8 @@ export function PresetBar({
   store,
   initialPresets,
   initialSelectedId,
+  contextPresets = [],
+  contextNotice = null,
   running,
   onRun,
 }: PresetBarProps) {
@@ -59,10 +70,21 @@ export function PresetBar({
   const [selectedId, setSelectedId] = useState<string | null>(
     initialSelectedId
   );
-  const selected = useMemo(
-    () => presets.find((p) => p.id === selectedId) ?? null,
-    [presets, selectedId]
+  // The transient presets' ids, so selecting one never touches the store.
+  const contextIds = useMemo(
+    () => new Set(contextPresets.map((p) => p.id)),
+    [contextPresets]
   );
+  const allPresets = useMemo(
+    () => [...contextPresets, ...presets],
+    [contextPresets, presets]
+  );
+  const selected = useMemo(
+    () => allPresets.find((p) => p.id === selectedId) ?? null,
+    [allPresets, selectedId]
+  );
+  // A context preset has no stored counterpart: saving it by id would throw.
+  const selectedIsContext = selected !== null && contextIds.has(selected.id);
   const [jql, setJql] = useState(selected?.jql ?? "");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -85,8 +107,8 @@ export function PresetBar({
   const [manualExportJson, setManualExportJson] = useState("");
 
   const options: SelectOption[] = useMemo(
-    () => presets.map((p) => ({ label: p.name, value: p.id })),
-    [presets]
+    () => allPresets.map((p) => ({ label: p.name, value: p.id })),
+    [allPresets]
   );
 
   const dirty = selected !== null && jql !== selected.jql;
@@ -100,17 +122,19 @@ export function PresetBar({
     async (option: SelectOption | null) => {
       clearFeedback();
       if (!option) return;
-      const preset = presets.find((p) => p.id === option.value) ?? null;
+      const preset = allPresets.find((p) => p.id === option.value) ?? null;
       if (!preset) return;
       setSelectedId(preset.id);
       setJql(preset.jql);
+      // A context preset isn't stored, so it can't be the last used one.
+      if (contextIds.has(preset.id)) return;
       try {
         await store.setLastUsedId(preset.id);
       } catch (e) {
         setError(messageOf(e));
       }
     },
-    [presets, store]
+    [allPresets, contextIds, store]
   );
 
   const refreshPresets = async (): Promise<Preset[]> => {
@@ -129,7 +153,7 @@ export function PresetBar({
   };
 
   const handleSave = async () => {
-    if (!selected) return;
+    if (!selected || selectedIsContext) return;
     clearFeedback();
     try {
       const saved = await store.save({
@@ -324,6 +348,13 @@ export function PresetBar({
           value={selectedOption}
           onChange={handleSelect}
         />
+        {contextNotice === null ? null : (
+          <Box role="status" testId="context-preset-notice">
+            <SectionMessage appearance="warning">
+              {contextNotice}
+            </SectionMessage>
+          </Box>
+        )}
       </Stack>
 
       <Stack space="space.050">
@@ -364,7 +395,7 @@ export function PresetBar({
           <Spinner size="small" testId="preset-run-spinner" label="Running" />
         ) : null}
         <Button
-          isDisabled={!dirty}
+          isDisabled={!dirty || selectedIsContext}
           onClick={() => {
             void handleSave();
           }}
@@ -378,10 +409,16 @@ export function PresetBar({
         >
           Save as
         </Button>
-        <Button isDisabled={selected === null} onClick={handleRename}>
+        <Button
+          isDisabled={selected === null || selectedIsContext}
+          onClick={handleRename}
+        >
           Rename
         </Button>
-        <Button isDisabled={selected === null} onClick={handleDelete}>
+        <Button
+          isDisabled={selected === null || selectedIsContext}
+          onClick={handleDelete}
+        >
           Delete
         </Button>
         <Button

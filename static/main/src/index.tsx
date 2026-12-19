@@ -33,6 +33,16 @@ async function boot(root: HTMLElement) {
     installOfflineHost(createOfflineHost({ ...app, knobs }));
   }
   const client = await createOnlineClient();
+  // A dev-only hook for emulating the backlog/sprint action modals offline:
+  // the harness can only mount the app in a modal frame when the app opens it
+  // itself (docs/OFFLINE_MODE.md "Emulating the backlog and sprint actions").
+  // Same literal MODE check as above, so a production build drops it.
+  if (import.meta.env.MODE === "offline") {
+    (window as unknown as Record<string, unknown>).__youRankerOffline = {
+      openSelfModal: () =>
+        client.createModal({ size: "xlarge", title: "You Ranker" }).open(),
+    };
+  }
   createRoot(root).render(
     <React.StrictMode>
       <ForgeClientProvider client={client}>

@@ -1,8 +1,10 @@
 import type { RequestJira } from "../forge";
-import { toJiraApiError } from "./errors";
+import { NoBoardFilterError, toJiraApiError } from "./errors";
 import { withRankOrder } from "./jql";
 import { normaliseIssue, toCategoryKey } from "./normalise";
 import type {
+  BoardConfiguration,
+  BoardSprint,
   ChangelogHistory,
   IssueLinkType,
   JiraApi,
@@ -11,6 +13,9 @@ import type {
   RankFailure,
   RankRequest,
   RankResult,
+  RawAgilePage,
+  RawBoardConfiguration,
+  RawBoardSprint,
   RawBulkChangelogPage,
   RawIssueLinkType,
   RawPriority,
@@ -40,6 +45,7 @@ export const DEFAULT_FIELDS: readonly string[] = [
 
 const SEARCH_PAGE_SIZE = 100;
 const PRIORITY_PAGE_SIZE = 50;
+const SPRINT_PAGE_SIZE = 50;
 const BULKFETCH_CHUNK = 1000;
 const BULKFETCH_MAX_RESULTS = 10000;
 const RANK_MAX_ISSUES = 50;
@@ -191,6 +197,59 @@ export function createJiraApi(
   }
 
   /**
+   * The board's configuration, reduced to its saved filter (the backlog
+   * action ranks by it). Needs `read:board-scope.admin:jira-software` and
+   * board-config permission, so a regular user can get a 403 here: callers
+   * must fall back, not fail.
+   * Docs: https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/#api-rest-agile-1-0-board-boardid-configuration-get
+   */
+  async function getBoardConfiguration(
+    boardId: number | string
+  ): Promise<BoardConfiguration> {
+    const path = `/rest/agile/1.0/board/${encodeURIComponent(String(boardId))}/configuration`;
+    const raw = await sendJson<RawBoardConfiguration>(path, "GET");
+    const filterId =
+      raw.filter?.id === undefined || raw.filter?.id === null
+        ? ""
+        : String(raw.filter.id).trim();
+    // Some boards (simple boards, for one) have no filter: that's a distinct
+    // error path for the caller, not a malformed answer.
+    if (filterId === "") throw new NoBoardFilterError(boardId);
+    return {
+      id: raw.id ?? null,
+      name: raw.name ?? null,
+      type: raw.type ?? null,
+      filterId,
+    };
+  }
+
+  /**
+   * The board's active sprints, all pages of them. Needs
+   * `read:sprint:jira-software`.
+   * Docs: https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/#api-rest-agile-1-0-board-boardid-sprint-get
+   */
+  async function getActiveBoardSprints(
+    boardId: number | string
+  ): Promise<BoardSprint[]> {
+    const sprints: BoardSprint[] = [];
+    for (let startAt = 0; ;) {
+      const path = `/rest/agile/1.0/board/${encodeURIComponent(String(boardId))}/sprint?state=active&startAt=${startAt}&maxResults=${SPRINT_PAGE_SIZE}`;
+      const page = await sendJson<RawAgilePage<RawBoardSprint>>(path, "GET");
+      const values = page.values ?? [];
+      for (const sprint of values) {
+        sprints.push(
+          sprint.name === undefined
+            ? { id: sprint.id }
+            : { id: sprint.id, name: sprint.name }
+        );
+      }
+      // An empty page also stops us, so a missing isLast can't loop forever.
+      if (page.isLast !== false || values.length === 0) return sprints;
+      startAt += values.length;
+    }
+  }
+
+  /**
    * Status changelogs for many issues at once.
    * Docs: https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-changelog-bulkfetch-post
    * Response: { issueChangeLogs: [{ issueId, changeHistories: [{ id, created,
@@ -284,6 +343,8 @@ export function createJiraApi(
     getStatuses,
     getPriorities,
     getIssueLinkTypes,
+    getBoardConfiguration,
+    getActiveBoardSprints,
     bulkFetchStatusChangelogs,
     rankIssues,
   };
