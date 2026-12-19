@@ -63,6 +63,7 @@ permissions:
     - storage:app
     - read:board-scope.admin:jira-software # GET /rest/agile/1.0/board/{boardId}/configuration
     - read:sprint:jira-software # GET /rest/agile/1.0/board/{boardId}/sprint
+    - manage:jira-configuration
 
   content:
     styles:
