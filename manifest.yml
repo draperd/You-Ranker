@@ -70,6 +70,6 @@ permissions:
 
 app:
   # placeholder: run `forge register` to replace
-  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  id: ari:cloud:ecosystem::app/819206bd-f9c5-4d0b-a34a-a4ea4b07f971
   runtime:
     name: nodejs24.x
