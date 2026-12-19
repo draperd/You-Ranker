@@ -262,6 +262,23 @@ describe("searchIssues", () => {
     ).rejects.toMatchObject({ message: "bad anchor", errorMessages: [] });
   });
 
+  it("keeps a proxy's own message, as Forge's 401 body carries it", async () => {
+    // Forge refuses a call the app's token has no scope for with
+    // `{ code, message }`: no errorMessages, so dropping `message` would
+    // leave the refusal unexplained.
+    const { requestJira } = fakeJira({
+      status: 401,
+      body: { code: 401, message: "Unauthorized; scope does not match" },
+    });
+    await expect(
+      createJiraApi(requestJira).searchIssues("x")
+    ).rejects.toMatchObject({
+      status: 401,
+      message: "Unauthorized; scope does not match",
+      errorMessages: ["Unauthorized; scope does not match"],
+    });
+  });
+
   it("tolerates a non-JSON error body", async () => {
     const { requestJira } = fakeJira({
       status: 502,

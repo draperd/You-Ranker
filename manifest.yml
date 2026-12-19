@@ -57,13 +57,22 @@ permissions:
   # permission still can't read the configuration even with the scope, so the
   # UI falls back to its project JQL there:
   # https://developer.atlassian.com/platform/forge/manifest-reference/scopes-product-jsw/
+  #
+  # The rank call needs a JSW scope too, and `write:jira-work` is not it: Jira
+  # Software doesn't support classic scopes, and
+  # PUT /rest/agile/1.0/issue/rank declares write:issue:jira-software ("Rank
+  # and estimate issues"). Without it Forge refuses the call with a 401
+  # "Unauthorized; scope does not match" however much the user may rank by
+  # hand — search keeps working, so only Apply fails.
+  # https://developer.atlassian.com/cloud/jira/software/rest/api-group-issue/#api-rest-agile-1.0-issue-rank-put
   scopes:
     - read:jira-work
     - write:jira-work
+    - write:issue:jira-software # PUT /rest/agile/1.0/issue/rank
     - storage:app
     - read:board-scope.admin:jira-software # GET /rest/agile/1.0/board/{boardId}/configuration
     - read:sprint:jira-software # GET /rest/agile/1.0/board/{boardId}/sprint
-    - manage:jira-configuration # no current call needs it; added in "Fix permission" (8a55a1e) — see README scopes table
+    - manage:jira-configuration # broad admin-level scope, added in "Fix permission" (8a55a1e); see the README scopes table for the open decision on keeping it
 
   content:
     styles:

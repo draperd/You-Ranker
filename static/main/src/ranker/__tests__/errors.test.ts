@@ -19,6 +19,30 @@ const jiraError = (
     errors
   );
 
+const rankError = (status: number, errorMessages: string[] = []) =>
+  new JiraApiError(
+    `HTTP ${status}`,
+    status,
+    "/rest/agile/1.0/issue/rank",
+    errorMessages
+  );
+
+const pathError = (
+  status: number,
+  path: string,
+  errorMessages: string[] = []
+) => new JiraApiError(`HTTP ${status}`, status, path, errorMessages);
+
+/** The rank permission line, shared by the rank 401s and 403s. */
+const RANK_NEED =
+  "You need the Schedule issues permission (Jira's rank permission) in the projects of the issues being ranked.";
+
+const RANK_DETAIL = "Jira answered HTTP 403 for /rest/agile/1.0/issue/rank.";
+
+/** The hint a 401 gets: the app's own access, not the user's permissions. */
+const APP_ACCESS_HINT =
+  /401 means Jira refused the app's own access.*forge install --upgrade/;
+
 describe("describeRunError", () => {
   it("shows Jira's own messages for a 400", () => {
     expect(
@@ -38,11 +62,67 @@ describe("describeRunError", () => {
     });
   });
 
-  it.each([401, 403])("explains the permissions for a %i", (status) => {
-    expect(describeRunError(jiraError(status))).toEqual({
+  it.each([401, 403])("explains a search %i as Browse projects", (status) => {
+    expect(describeRunError(jiraError(status, ["Forbidden"]))).toEqual({
       title: "Jira refused access",
-      messages: [expect.stringMatching(/Browse projects.*Schedule issues/)],
+      messages: [
+        "You need the Browse projects permission on the issues these calls cover.",
+        `Jira answered HTTP ${status} for /rest/api/3/search/jql.`,
+        "Jira said: Forbidden",
+        ...(status === 401 ? [expect.stringMatching(APP_ACCESS_HINT)] : []),
+      ],
     });
+  });
+
+  it("names the scope and step that fix an app-level 401", () => {
+    // Forge refuses with `{ code, message }` when the app's token lacks the
+    // scope an endpoint needs: that message has to survive, and the fix has
+    // to be named, or the popup is a dead end.
+    const messages = describeRunError(
+      jiraError(401, ["Unauthorized; scope does not match"])
+    )?.messages;
+    expect(messages).toEqual(
+      expect.arrayContaining([
+        "Jira said: Unauthorized; scope does not match",
+        expect.stringContaining("forge install --upgrade"),
+      ])
+    );
+    expect(messages?.join(" ")).not.toMatch(/^Something went wrong/);
+  });
+
+  it("keeps Jira's own wording alongside the guidance", () => {
+    const messages = describeRunError(
+      jiraError(403, [], { jql: "You do not have permission to view it" })
+    )?.messages;
+    expect(messages).toContain(
+      "Jira said: You do not have permission to view it"
+    );
+  });
+
+  it("explains a rank refusal as the rank permission", () => {
+    expect(describeRunError(rankError(403, ["Forbidden"]))).toEqual({
+      title: "Jira refused to rank the issues",
+      messages: [RANK_NEED, RANK_DETAIL, "Jira said: Forbidden"],
+    });
+  });
+
+  it("explains the metadata calls as Administer Jira", () => {
+    for (const path of ["/rest/api/3/status", "/rest/api/3/issueLinkType"]) {
+      expect(describeRunError(pathError(403, path))).toEqual({
+        title: "Jira refused access",
+        messages: [
+          expect.stringMatching(/Administer Jira.*manage:jira-configuration/),
+          `Jira answered HTTP 403 for ${path}.`,
+        ],
+      });
+    }
+  });
+
+  it.each([
+    ["/rest/agile/1.0/board/1/configuration", /see this board\./],
+    ["/rest/agile/1.0/board/1/sprint", /see this board and its sprints/],
+  ])("explains a %s refusal as board access", (path, need) => {
+    expect(describeRunError(pathError(403, path))?.messages[0]).toMatch(need);
   });
 
   it.each([404, 500, 503])("says Jira is unavailable for a %i", (status) => {
@@ -105,18 +185,23 @@ describe("isAbortError", () => {
 });
 
 describe("describeApplyError", () => {
-  const rankError = (status: number, errorMessages: string[] = []) =>
-    new JiraApiError(
-      `HTTP ${status}`,
-      status,
-      "/rest/agile/1.0/issue/rank",
-      errorMessages
-    );
-
   it("explains the rank permission for a 403", () => {
     expect(describeApplyError(rankError(403, ["Forbidden"]))).toEqual({
       title: "Jira refused to rank the issues",
-      messages: ["You need the Schedule issues permission in these projects."],
+      messages: [RANK_NEED, RANK_DETAIL, "Jira said: Forbidden"],
+    });
+  });
+
+  it("explains a rank 401 as the rank permission too", () => {
+    // The live failure this mapping exists for: Jira refuses the rank call
+    // with a 401, which used to be read as a generic "Jira refused access".
+    expect(describeApplyError(rankError(401))).toEqual({
+      title: "Jira refused to rank the issues",
+      messages: [
+        RANK_NEED,
+        "Jira answered HTTP 401 for /rest/agile/1.0/issue/rank.",
+        expect.stringMatching(APP_ACCESS_HINT),
+      ],
     });
   });
 
@@ -127,7 +212,11 @@ describe("describeApplyError", () => {
       )
     ).toEqual({
       title: "Jira refused to rank the issues",
-      messages: ["You need the Schedule issues permission in these projects."],
+      messages: [
+        RANK_NEED,
+        "Jira answered HTTP 400 for /rest/agile/1.0/issue/rank.",
+        "Jira said: You do not have the Schedule issues permission.",
+      ],
     });
   });
 
@@ -138,9 +227,16 @@ describe("describeApplyError", () => {
     });
   });
 
+  it("does not call a search 400 a rank failure", () => {
+    expect(describeApplyError(jiraError(400, ["Bad JQL"]))).toEqual({
+      title: "Jira couldn't run the query",
+      messages: ["Bad JQL"],
+    });
+  });
+
   it("reuses the run mapping otherwise", () => {
-    expect(describeApplyError(jiraError(503))).toEqual(
-      describeRunError(jiraError(503))
+    expect(describeApplyError(rankError(503))).toEqual(
+      describeRunError(rankError(503))
     );
   });
 
@@ -149,10 +245,12 @@ describe("describeApplyError", () => {
     // Browse-projects problem, not a Schedule-issues one.
     const search403 = jiraError(403, ["Forbidden"]);
     expect(describeApplyError(search403)).toEqual(describeRunError(search403));
-    expect(describeApplyError(search403)).toEqual({
+    expect(describeApplyError(search403)).toMatchObject({
       title: "Jira refused access",
-      messages: [expect.stringMatching(/Browse projects/)],
     });
+    expect(describeApplyError(search403)?.messages[0]).toMatch(
+      /Browse projects/
+    );
   });
 
   it("does not explain a permission-named message off the rank endpoint", () => {

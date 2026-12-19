@@ -101,15 +101,23 @@ On the backlog and sprint action modals there's no refresh hook, so the result a
 | Scope | Why |
 | --- | --- |
 | `read:jira-work` | Search issues, read statuses, priorities, link types and changelogs. |
-| `write:jira-work` | Apply the plan: `PUT /rest/agile/1.0/issue/rank`. Nothing else is written. |
+| `write:jira-work` | Issue writes on Jira's platform API. The app's only write is the rank call below, so this is not what allows ranking. |
+| `write:issue:jira-software` | Apply the plan: `PUT /rest/agile/1.0/issue/rank`. Jira Software doesn't support classic scopes, so `write:jira-work` alone doesn't allow ranking — without this scope Forge answers the rank call with a 401 while search keeps working. |
 | `storage:app` | Store each user's presets and settings in this app's own Forge storage. |
 | `read:board-scope.admin:jira-software` | Read a board's configuration, for the backlog action's filter. |
 | `read:sprint:jira-software` | Read a board's sprints, for the sprint action. |
-| `manage:jira-configuration` | A broad admin-level scope added in "Fix permission" (`8a55a1e`); no call in the app currently needs it — kept pending a decision. |
+| `manage:jira-configuration` | Read statuses (`GET /rest/api/3/status`) and link types (`GET /rest/api/3/issueLinkType`), which need Administer Jira. It is a broad admin-level scope, added in "Fix permission" (`8a55a1e`), so whether to keep it is still a decision — dropping it needs another admin consent cycle and can't be proven offline. |
 
 ### It runs as the signed-in user
 
-Every Jira call is made as the person using the app, so Jira's own permissions decide what happens. To use it, a user needs **Browse projects** on the issues, and **Schedule issues** (the rank permission) on the project to apply anything. A 403 from a rank call is reported as a permission problem, not as a generic failure.
+Every Jira call is made as the person using the app, so Jira's own permissions decide what happens. To use it, a user needs **Browse projects** on the issues, and **Schedule issues** (the rank permission) on the project to apply anything.
+
+Two different things can refuse a call, and the app tells them apart in the message:
+
+- **The app's own scopes** (the table above). They're granted at install time, so a scope added to `manifest.yml` does nothing until the app is deployed and upgraded (`forge deploy`, then `forge install --upgrade`). Forge refuses a call the installed app has no scope for with a **401** whose message is `Unauthorized; scope does not match`; search keeps working while Apply fails if only the rank scope is missing.
+- **The user's Jira permissions.** Jira answers **403** when the signed-in user may not do the thing — Browse projects to read the issues, Schedule issues to rank them, Administer Jira for statuses and link types.
+
+A refusal during Apply names the permission the call needed, the HTTP status and endpoint Jira refused (`Jira answered HTTP 401 for /rest/agile/1.0/issue/rank.`) and Jira's own wording, so it never reads as one generic "check your permissions".
 
 ### What is stored, and where
 
@@ -204,7 +212,7 @@ Not submitted yet — this is the list of what a Marketplace listing still needs
 - [ ] **Data residency** — none declared: all data stays in the customer's Atlassian cloud and the app's Forge storage.
 - [ ] **Support contact** — a support URL and email. Neither is defined anywhere in the repo yet (`manifest.yml` has no support or vendor entry and `package.json` has no `repository`/`bugs`), so both are set in the Marketplace listing.
 - [ ] **App icon and listing assets** — icon, banner and screenshots (the images above are a start).
-- [ ] **Scope justification** — the six scopes above, in Marketplace wording (including the broad, admin-level `manage:jira-configuration`, whose justification matters for install/Marketplace review).
+- [ ] **Scope justification** — the seven scopes above, in Marketplace wording (including the broad, admin-level `manage:jira-configuration`, whose justification matters for install/Marketplace review).
 - [ ] **Security questionnaire** — backend is one resolver and two operations; no egress.
 - [ ] **Version and changelog** — tag the release and write the first entry.
 

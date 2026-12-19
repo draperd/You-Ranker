@@ -23,6 +23,7 @@ export const context = {
     scopes: [
       "read:jira-work",
       "write:jira-work",
+      "write:issue:jira-software",
       "storage:app",
       "read:board-scope.admin:jira-software",
       "read:sprint:jira-software",
