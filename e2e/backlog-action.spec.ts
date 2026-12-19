@@ -107,7 +107,7 @@ test("the action modal's Close closes its own frame", async ({ page }) => {
 
 test("pages never show the action modal's Close button", async ({ page }) => {
   await gotoApp(page);
-  await expect(page.getByRole("heading", { name: "You Ranker" })).toBeVisible();
+  await expect(page.getByTestId("you-ranker-app")).toBeVisible();
   await expect(page.getByTestId("close-button")).toHaveCount(0);
 
   await gotoApp(

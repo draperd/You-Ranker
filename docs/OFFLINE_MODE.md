@@ -209,7 +209,7 @@ The host records every op once it settles (`oplog.ts`, from `host.ts`): op name,
 - `@playwright/test` at the repo root: `playwright.config.ts`, specs in `e2e/`, Chromium only, trace `retain-on-failure`, an HTML report that doesn't open itself, and on CI one retry and `forbidOnly`.
 - **Server:** the `webServer` runs `npm run build:offline --prefix static/main && npm run preview:offline --prefix static/main`, a production-like offline build served on port 4173. It has its own port because 3000 is the dev and `forge tunnel` port, and locally Playwright reuses a server already on 4173.
 - **Isolation:** every test gets a fresh browser context, so the offline KVS and the theme start empty. Storage is never cleared in `page.addInitScript`, which would run on every navigation and wipe state a test keeps across a reload.
-- **Readiness:** the app doesn't call `view.emitReadyEvent()`, so tests wait for visible UI (`gotoApp` waits for the "You Ranker" heading).
+- **Readiness:** the app doesn't call `view.emitReadyEvent()`, so tests wait for the app's readiness anchor `data-testid="you-ranker-app"` (on the page's outermost `Box`, in `static/main/src/App.tsx`). A heading is not a readiness signal: a Forge page's title is supplied by the module in `manifest.yml` (`You Ranker` for the pages, `Re-rank with You Ranker` for the actions), so the app renders no title of its own.
 - **Errors fail tests:** an auto fixture fails a test on any `pageerror`, `console.error` or `[forge-offline] No mock` warning.
 - **Browser install:** `scripts/install-e2e-browser.sh` installs Playwright's Chromium, and without root also its system libraries and fonts into `~/.cache/forge-offline-e2e` (`FORGE_OFFLINE_E2E_DIR` overrides it), which `playwright.config.ts` picks up.
 - **Doc screenshots:** `e2e/screenshots.spec.ts` writes the images in `docs/images/` at 1280×900. `playwright.config.ts` ignores that one file unless `SCREENSHOTS` is set, and `npm run screenshots` (with `SCREENSHOTS=1`) is the only thing that sets it — so the screenshot spec never runs in `npm run test:e2e` or the gate, and the images are regenerated deliberately and reviewed by eye.
@@ -466,13 +466,13 @@ npx playwright test e2e/shell.spec.ts     # one file (add --headed or --debug if
 ### Writing a test
 
 - **Import `test` and `expect` from `./fixtures`, not from `@playwright/test`.** The shared auto fixture fails the test on any `pageerror`, any `console.error` (every frame) and any `[forge-offline] No mock` warning. For a test that provokes an error on purpose, allow just that error: `test.use({ allowedErrors: [/Expected failure for this test/] })`. The patterns match the collected `pageerror: …` / `console.error: …` / `unmocked route: …` strings. A "No mock" failure means the app calls an endpoint the router doesn't know: add a route (see [How to add a mock route](#how-to-add-a-mock-route)) instead of allowing the warning.
-- **Start with `gotoApp(page, query?)`.** It opens `/` plus the query and waits for the "You Ranker" heading. After a `page.reload()`, call `waitForApp(page)`. Don't wait on `window.__forgeOffline.ready`, which stays `false`.
+- **Start with `gotoApp(page, query?)`.** It opens `/` plus the query and waits for the readiness anchor `data-testid="you-ranker-app"`. After a `page.reload()`, call `waitForApp(page)`. Don't wait on `window.__forgeOffline.ready`, which stays `false`.
 - **Helpers** in `e2e/fixtures.ts`:
   - `offlineOps(page)`: a copy of the last 50 bridge ops (`{ op, summary, ok, status, error, … }`, e.g. `fetchProduct` `POST /rest/api/3/search/jql`).
   - `offlineFlags(page)`: every flag shown.
   - `clearFailures(page)`: drop every injected REST and invoke failure at runtime.
   - `resetOfflineStorage(page)`: wipe the offline KVS; reload afterwards.
-- **Selectors:** prefer roles and accessible names (`getByRole("heading", { name: "You Ranker", exact: true })`, `getByRole("button", { name: "Try again" })`). Add a `data-testid` only when there's no accessible handle.
+- **Selectors:** prefer roles and accessible names (`getByRole("button", { name: "Try again" })`, `getByRole("button", { name: "Run" })`). Add a `data-testid` only when there's no accessible handle. Readiness is the deliberate exception: `getByTestId("you-ranker-app")`, because the page title comes from `manifest.yml` rather than the app.
 - **Isolation:** every test has a fresh browser context, so storage starts empty. Don't clear storage in `page.addInitScript`, because it would also run on reloads. To reset mid-test, use `resetOfflineStorage(page)` and reload. The offline KVS lives in the context's localStorage, so it survives `page.reload()`.
 - **URL knobs** (read when the host starts, so put them on the URL you pass to `gotoApp`):
   - `?theme=dark|light|auto`

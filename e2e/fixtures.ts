@@ -89,19 +89,23 @@ export const test = base.extend<Fixtures>({
 
 /**
  * Opens the app (with an optional query string such as `?theme=dark`) and
- * waits for the "You Ranker" heading. `window.__forgeOffline.ready` isn't
- * usable: the app never calls `view.emitReadyEvent()`.
+ * waits for the app's own readiness anchor `data-testid="you-ranker-app"`.
+ * `window.__forgeOffline.ready` isn't usable: the app never calls
+ * `view.emitReadyEvent()`. A heading isn't usable either: the page title comes
+ * from Forge's `manifest.yml`, not from the app.
  */
 export async function gotoApp(page: Page, query = ""): Promise<void> {
   await page.goto(`/${query}`);
   await waitForApp(page);
 }
 
-/** After a reload: waits for the "You Ranker" heading. */
+/**
+ * After a reload: waits for the app's own readiness anchor
+ * `data-testid="you-ranker-app"`. See `gotoApp` for why neither
+ * `window.__forgeOffline.ready` nor a heading works.
+ */
 export async function waitForApp(page: Page): Promise<void> {
-  await expect(
-    page.getByRole("heading", { name: "You Ranker", exact: true })
-  ).toBeVisible();
+  await expect(page.getByTestId("you-ranker-app")).toBeVisible();
 }
 
 /** A copy of `window.__forgeOffline.ops` (the last 50 bridge ops). */

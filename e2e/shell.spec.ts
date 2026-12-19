@@ -5,8 +5,9 @@ import { expect, gotoApp, test } from "./fixtures";
 
 test("shows the shell on the global page", async ({ page }) => {
   await gotoApp(page);
+  await expect(page.getByTestId("you-ranker-app")).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "You Ranker", exact: true })
+    page.getByText(/Re-rank Jira issues in one click/)
   ).toBeVisible();
   await expect(page.getByText("All projects", { exact: true })).toBeVisible();
   await expect(
