@@ -9,6 +9,7 @@ import type {
   IssueLinkType,
   JiraApi,
   JiraApiOptions,
+  JiraFieldOption,
   JiraIssue,
   RankFailure,
   RankRequest,
@@ -17,6 +18,7 @@ import type {
   RawBoardConfiguration,
   RawBoardSprint,
   RawBulkChangelogPage,
+  RawField,
   RawIssueLinkType,
   RawPriority,
   RawPriorityPage,
@@ -197,6 +199,25 @@ export function createJiraApi(
   }
 
   /**
+   * The site's date and date-time fields, sorted by name, so the Settings
+   * panel can offer them instead of asking for field ids. System fields
+   * (`duedate`, `created`, ...) are included: their schema type is the same.
+   * Docs: https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-fields/#api-rest-api-3-field-get
+   */
+  async function getFields(): Promise<JiraFieldOption[]> {
+    const body = await sendJson<RawField[]>("/rest/api/3/field", "GET");
+    const fields: JiraFieldOption[] = [];
+    for (const { id, name, schema } of body) {
+      if (schema?.type === "date" || schema?.type === "datetime") {
+        fields.push({ id, name, type: schema.type });
+      }
+    }
+    return fields.sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+    );
+  }
+
+  /**
    * The board's configuration, reduced to its saved filter (the backlog
    * action ranks by it). Needs `read:board-scope.admin:jira-software` and
    * board-config permission, so a regular user can get a 403 here: callers
@@ -343,6 +364,7 @@ export function createJiraApi(
     getStatuses,
     getPriorities,
     getIssueLinkTypes,
+    getFields,
     getBoardConfiguration,
     getActiveBoardSprints,
     bulkFetchStatusChangelogs,

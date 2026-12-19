@@ -4,6 +4,7 @@ import type {
   ChangelogHistory,
   IssueLinkType,
   JiraApi,
+  JiraFieldOption,
   JiraIssue,
   JiraIssueLink,
   RankRequest,
@@ -162,6 +163,10 @@ export function fakeJira({
     getStatuses: vi.fn(async () => new Map(Object.entries(STATUSES))),
     getPriorities: vi.fn(async () => [...PRIORITIES]),
     getIssueLinkTypes: vi.fn(async () => linkTypes),
+    getFields: vi.fn(async (): Promise<JiraFieldOption[]> => [
+      { id: "customfield_10015", name: "Target start", type: "date" },
+      { id: "duedate", name: "Due date", type: "date" },
+    ]),
     bulkFetchStatusChangelogs: vi.fn(async (ids: string[]) => {
       const result = new Map<string, ChangelogHistory[]>();
       for (const id of ids) {

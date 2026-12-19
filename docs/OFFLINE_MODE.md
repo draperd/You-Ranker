@@ -338,6 +338,7 @@ Then:
 
 - Projects **YR** (id 10000) and **OPS** (10001). Sprint 1 "YR Sprint 1" is active, sprint 2 is future. Boards: **1** is a scrum board ranking by saved filter **10001** (project YR); **2** is a simple board with **no filter**, for the "board has no filter" fallback (`/rest/agile/1.0/board/{id}/configuration`, see the [backlog and sprint actions](#backlog-and-sprint-actions-y08)).
 - Statuses: To Do and Selected (category `new`), In Progress and In Review (`indeterminate`), Done and Closed (`done`). Priorities Highest, High, Medium, Low, Lowest (ids 1-5, in that order). Link types Blocks (`blocks` / `is blocked by`) and Relates.
+- Fields (`GET /rest/api/3/field`): the date fields Target start (`customfield_10015`), Target end (`customfield_10016`), Due date (`duedate`) and Created (`created`, a date-time), plus non-date Story Points (`customfield_10002`, `number`) and Labels (`labels`, `array`) which prove the client keeps only date/date-time fields.
 - 40 issues (YR-1..YR-28, OPS-1..OPS-12; ids are numeric strings: YR-n is 10100+n, OPS-n is 10200+n): 19 in sprint 1, 9 in sprint 2, 12 in no sprint. Every issue has every field the client asks for; each link appears on both issues (`outwardIssue` on the blocker, `inwardIssue` on the blocked one).
 - The initial rank order, `INITIAL_RANK`, is deliberately jumbled (blocked issues often rank above their blockers).
 
@@ -379,6 +380,7 @@ Anything else answers **400** `{ errorMessages: [message], errors: {} }`, with J
 | `GET /rest/api/3/priority/search` | The priorities, agile-paged (default and cap 50). |
 | `GET /rest/api/3/priority` | The priorities, as a plain array. |
 | `GET /rest/api/3/issueLinkType` | `{ issueLinkTypes }`. |
+| `GET /rest/api/3/field` | The site's fields (see the [dataset](#dataset)); the client keeps the `date` and `datetime` ones, sorted by name. |
 | `POST /rest/api/3/changelog/bulkfetch` | Body `{ issueIdsOrKeys (1-1000), fieldIds?, maxResults?, nextPageToken? }`. `{ issueChangeLogs: [{ issueId, changeHistories }], nextPageToken? }`, keyed by numeric issue id; items are filtered by `fieldIds`, and issues with no (matching) history or unknown ids/keys are left out. |
 | `PUT /rest/agile/1.0/issue/rank` | Body `{ issues (1-50 keys or ids), rankAfterIssue \| rankBeforeIssue }`. Jira's semantics: the issues are taken out and put back as one block, in the given order (repeats dropped), right after `rankAfterIssue` or right before `rankBeforeIssue`. Answers 204. Both anchors or neither, an unknown issue or anchor, or the anchor among the issues is a 400. |
 | `GET /rest/agile/1.0/board/{boardId}/configuration` | The board's configuration, reduced to what the app reads: `{ id, name, type, filter }`, with `filter: null` for a board that has none (board 2). An unknown board answers **404**, like Jira. |

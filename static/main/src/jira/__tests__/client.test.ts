@@ -453,6 +453,73 @@ describe("getIssueLinkTypes", () => {
   });
 });
 
+describe("getFields", () => {
+  const fields = [
+    {
+      id: "customfield_10015",
+      key: "customfield_10015",
+      name: "Target start",
+      custom: true,
+      schema: {
+        type: "date",
+        custom: "com.atlassian.jira.plugin.system.customfieldtypes:datepicker",
+        customId: 10015,
+      },
+    },
+    {
+      id: "duedate",
+      key: "duedate",
+      name: "Due date",
+      custom: false,
+      schema: { type: "date", system: "duedate" },
+    },
+    {
+      id: "created",
+      key: "created",
+      name: "Created",
+      custom: false,
+      schema: { type: "datetime", system: "created" },
+    },
+    {
+      id: "customfield_10002",
+      key: "customfield_10002",
+      name: "Story Points",
+      custom: true,
+      schema: { type: "number", customId: 10002 },
+    },
+    {
+      id: "labels",
+      key: "labels",
+      name: "Labels",
+      custom: false,
+      schema: { type: "array", items: "string", system: "labels" },
+    },
+  ];
+
+  it("keeps only the date and date-time fields, sorted by name", async () => {
+    const { fn, requestJira } = fakeJira({ status: 200, body: fields });
+    expect(await createJiraApi(requestJira).getFields()).toEqual([
+      { id: "created", name: "Created", type: "datetime" },
+      { id: "duedate", name: "Due date", type: "date" },
+      { id: "customfield_10015", name: "Target start", type: "date" },
+    ]);
+    expect(call(fn, 0).path).toBe("/rest/api/3/field");
+    expect(call(fn, 0).init.method).toBe("GET");
+  });
+
+  it("throws a JiraApiError on failure", async () => {
+    const { requestJira } = fakeJira({
+      status: 500,
+      body: { errorMessages: ["boom"] },
+    });
+    await expect(createJiraApi(requestJira).getFields()).rejects.toMatchObject({
+      status: 500,
+      path: "/rest/api/3/field",
+      message: "boom",
+    });
+  });
+});
+
 describe("bulkFetchStatusChangelogs", () => {
   const empty = { status: 200, body: { issueChangeLogs: [] } };
 

@@ -85,6 +85,28 @@ function jiraRoutes(
         ],
       });
     }
+    if (path === "/rest/api/3/field") {
+      return json([
+        {
+          id: "customfield_10015",
+          key: "customfield_10015",
+          name: "Target start",
+          custom: true,
+          schema: {
+            type: "date",
+            custom:
+              "com.atlassian.jira.plugin.system.customfieldtypes:datepicker",
+            customId: 10015,
+          },
+        },
+        {
+          id: "duedate",
+          name: "Due date",
+          custom: false,
+          schema: { type: "date", system: "duedate" },
+        },
+      ]);
+    }
     if (path === "/rest/api/3/search/jql" && method === "POST") {
       searches.push(JSON.parse(String(init?.body)) as Searches[number]);
       return searchReply();
@@ -327,8 +349,13 @@ describe("App", () => {
       expect.anything()
     );
     const start = screen.getByLabelText("Start date field");
-    fireEvent.change(start, { target: { value: "customfield_10015" } });
-    fireEvent.blur(start);
+    fireEvent.focus(start);
+    fireEvent.keyDown(start, { key: "ArrowDown" });
+    fireEvent.click(
+      await screen.findByRole("option", {
+        name: "Target start (customfield_10015)",
+      })
+    );
     await waitFor(() =>
       expect(fake.userDocument).toMatchObject({
         settings: { todoStartDateField: "customfield_10015" },

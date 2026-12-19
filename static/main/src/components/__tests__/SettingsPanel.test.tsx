@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import type { IssueLinkType } from "../../jira";
+import type { IssueLinkType, JiraFieldOption } from "../../jira";
 import { DEFAULT_SETTINGS } from "../../ranker";
 import {
   createMemoryUserDocumentBackend,
@@ -27,6 +27,12 @@ const LINK_TYPES: IssueLinkType[] = [
   { id: "2", name: "Relates", inward: "relates to", outward: "relates to" },
 ];
 
+const DATE_FIELDS: JiraFieldOption[] = [
+  { id: "customfield_10015", name: "Target start", type: "date" },
+  { id: "duedate", name: "Due date", type: "date" },
+  { id: "created", name: "Created", type: "datetime" },
+];
+
 const newStore = () =>
   createSettingsStore({
     documents: createUserDocumentStore(createMemoryUserDocumentBackend()),
@@ -37,6 +43,7 @@ type Setup = {
   store?: SettingsStore;
   settings?: Partial<RankerSettings>;
   loadLinkTypes?: () => Promise<IssueLinkType[]>;
+  loadDateFields?: () => Promise<JiraFieldOption[]>;
   expand?: boolean;
 };
 
@@ -44,6 +51,7 @@ async function renderPanel({
   store = newStore(),
   settings = {},
   loadLinkTypes = vi.fn().mockResolvedValue(LINK_TYPES),
+  loadDateFields = vi.fn().mockResolvedValue(DATE_FIELDS),
   expand = true,
 }: Setup = {}) {
   const onChange = vi.fn();
@@ -62,6 +70,7 @@ async function renderPanel({
           setCurrent(next);
         }}
         loadLinkTypes={loadLinkTypes}
+        loadDateFields={loadDateFields}
         onClearCaches={onClearCaches}
       />
     );
@@ -72,7 +81,7 @@ async function renderPanel({
       fireEvent.click(toggleButton());
     });
   }
-  return { store, onChange, onClearCaches, loadLinkTypes };
+  return { store, onChange, onClearCaches, loadLinkTypes, loadDateFields };
 }
 
 const toggleButton = () => screen.getByRole("button", { name: "Settings" });
@@ -208,7 +217,10 @@ describe("SettingsPanel", () => {
     const { store } = await renderPanel();
     expect(selectValue("settings-todo-order")).toHaveTextContent("Dates");
     expect(screen.getByLabelText("Start date field")).toBeInTheDocument();
-    expect(screen.getByLabelText("End date field")).toHaveValue("duedate");
+    expect(selectValue("settings-start-date-field")).toHaveTextContent("None");
+    expect(selectValue("settings-end-date-field")).toHaveTextContent(
+      "Due date (duedate)"
+    );
 
     await choose("To Do order", "Created");
     await waitFor(() =>
@@ -217,6 +229,9 @@ describe("SettingsPanel", () => {
       ).not.toBeInTheDocument()
     );
     expect(screen.queryByLabelText("End date field")).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("settings-start-date-field")
+    ).not.toBeInTheDocument();
     expect((await store.get()).todoStrategy).toBe("created");
     expect(selectValue("settings-todo-order")).toHaveTextContent("Created");
 
@@ -226,31 +241,105 @@ describe("SettingsPanel", () => {
     ).toBeInTheDocument();
   });
 
-  it("saves the date fields on blur and on Enter, blank as none", async () => {
+  it("saves the date field when picked, and None as null", async () => {
     const { store, onChange } = await renderPanel();
-    const start = screen.getByLabelText("Start date field");
-    fireEvent.change(start, { target: { value: "  customfield_10015 " } });
-    fireEvent.blur(start);
+    await choose("Start date field", "Target start (customfield_10015)");
     await waitFor(async () =>
       expect((await store.get()).todoStartDateField).toBe("customfield_10015")
     );
-    await waitFor(() => expect(start).toHaveValue("customfield_10015"));
-
-    const end = screen.getByLabelText("End date field");
-    fireEvent.change(end, { target: { value: "   " } });
-    fireEvent.keyDown(end, { key: "Enter" });
-    await waitFor(async () =>
-      expect((await store.get()).todoEndDateField).toBeNull()
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ todoStartDateField: "customfield_10015" })
     );
-    await waitFor(() => expect(end).toHaveValue(""));
+    expect(selectValue("settings-start-date-field")).toHaveTextContent(
+      "Target start (customfield_10015)"
+    );
 
-    // Unchanged (after trimming): nothing to save.
+    await choose("Start date field", "None");
+    await waitFor(async () =>
+      expect((await store.get()).todoStartDateField).toBeNull()
+    );
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ todoStartDateField: null })
+    );
+    expect(selectValue("settings-start-date-field")).toHaveTextContent("None");
+  });
+
+  it("keeps a saved date field the site doesn't have", async () => {
+    const { store } = await renderPanel({
+      settings: { todoStartDateField: "customfield_99999" },
+    });
+    expect(selectValue("settings-start-date-field")).toHaveTextContent(
+      "customfield_99999 (not found on this site)"
+    );
+
+    openSelect("Start date field");
+    expect(
+      await screen.findByRole("option", {
+        name: "customfield_99999 (not found on this site)",
+      })
+    ).toBeVisible();
+
+    // Picking it again changes nothing, so nothing is saved.
+    fireEvent.click(
+      screen.getByRole("option", {
+        name: "customfield_99999 (not found on this site)",
+      })
+    );
+    expect(selectValue("settings-start-date-field")).toHaveTextContent(
+      "customfield_99999 (not found on this site)"
+    );
+    expect((await store.get()).todoStartDateField).toBeNull();
+  });
+
+  it("shows a spinner and disables the date fields while they load", async () => {
+    const loadDateFields = () =>
+      new Promise<JiraFieldOption[]>(() => {
+        // Never resolves: the panel stays in its loading state.
+      });
+    await renderPanel({ loadDateFields });
+    expect(screen.getByText("Loading date fields…")).toBeVisible();
+    expect(screen.getByLabelText("Start date field")).toBeDisabled();
+    expect(screen.getByLabelText("End date field")).toBeDisabled();
+  });
+
+  it("offers a retry when the date fields can't be loaded", async () => {
+    const loadDateFields = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Jira is down"))
+      .mockResolvedValue(DATE_FIELDS);
+    await renderPanel({ loadDateFields });
+    const alert = await screen.findByTestId("settings-date-fields-error");
+    expect(alert).toHaveTextContent("Couldn't load the date fields");
+    expect(alert).toHaveTextContent("Jira is down");
+    // The list is the only way to pick a field: None still works.
+    expect(selectValue("settings-start-date-field")).toHaveTextContent("None");
+
+    await act(async () => {
+      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    });
+    expect(
+      screen.queryByTestId("settings-date-fields-error")
+    ).not.toBeInTheDocument();
+    expect(loadDateFields).toHaveBeenCalledTimes(2);
+    openSelect("Start date field");
+    expect(
+      await screen.findByRole("option", {
+        name: "Target start (customfield_10015)",
+      })
+    ).toBeVisible();
+  });
+
+  it("doesn't save when the same date field is picked again", async () => {
+    const { onChange } = await renderPanel();
+    await choose("End date field", "Target start (customfield_10015)");
+    await waitFor(() =>
+      expect(selectValue("settings-end-date-field")).toHaveTextContent(
+        "Target start (customfield_10015)"
+      )
+    );
+
     onChange.mockClear();
-    fireEvent.change(start, { target: { value: "customfield_10015  " } });
-    fireEvent.keyDown(start, { key: "Enter" });
-    expect(start).toHaveValue("customfield_10015");
-    fireEvent.blur(end);
-    fireEvent.keyDown(end, { key: "a" });
+    await choose("End date field", "Target start (customfield_10015)");
     await act(async () => {});
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -318,7 +407,10 @@ describe("SettingsPanel", () => {
     expect(onChange).toHaveBeenLastCalledWith(DEFAULT_SETTINGS);
     expect(await store.get()).toEqual(DEFAULT_SETTINGS);
     expect(screen.getByLabelText("Max issues")).toHaveValue(5000);
-    expect(screen.getByLabelText("Start date field")).toHaveValue("");
+    expect(selectValue("settings-start-date-field")).toHaveTextContent("None");
+    expect(selectValue("settings-end-date-field")).toHaveTextContent(
+      "Due date (duedate)"
+    );
     expect(screen.queryByText(MAX_ISSUES_ERROR)).not.toBeInTheDocument();
   });
 

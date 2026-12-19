@@ -43,6 +43,21 @@ export interface RawIssueLink {
   outwardIssue?: RawLinkedIssue;
 }
 
+/** A field from `GET /rest/api/3/field` (only the parts we read). */
+export interface RawField {
+  id: string;
+  key?: string;
+  name: string;
+  custom: boolean;
+  schema?: {
+    type: string;
+    items?: string;
+    custom?: string;
+    customId?: number;
+    system?: string;
+  };
+}
+
 export interface RawIssueFields {
   summary?: string;
   status?: RawStatus;
@@ -167,6 +182,13 @@ export interface IssueLinkType {
   outward: string;
 }
 
+/** A date field of the site, for the To Do "dates" strategy. */
+export interface JiraFieldOption {
+  id: string;
+  name: string;
+  type: "date" | "datetime";
+}
+
 export interface ChangelogHistory {
   created: string;
   items: { from: string | null; to: string | null }[];
@@ -220,6 +242,8 @@ export interface JiraApi {
   getStatuses(): Promise<Map<string, StatusInfo>>;
   getPriorities(): Promise<string[]>;
   getIssueLinkTypes(): Promise<IssueLinkType[]>;
+  /** The site's date and date-time fields, by name; for the dates strategy. */
+  getFields(): Promise<JiraFieldOption[]>;
   /**
    * The board's configuration, reduced to what the app reads. Throws
    * `NoBoardFilterError` when the board has no saved filter (a simple board,
