@@ -9,6 +9,9 @@ This page is the specification: it says exactly what "should" means, so you
 can predict the result before you press Run. It describes what the code does.
 If this page and the code ever disagree, the code is right.
 
+For the user-facing explanation — what the app does, how to use it and what
+each setting means — see the app's own **Help** dialog.
+
 The ordering engine is pure and has no Jira, React or Forge imports, so all of
 it can be read on its own: [`static/main/src/ranking/`](../static/main/src/ranking/).
 The orchestrator that feeds it real Jira data is

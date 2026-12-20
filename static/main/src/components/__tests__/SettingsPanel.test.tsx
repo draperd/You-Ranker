@@ -13,6 +13,7 @@ import {
   createMemoryUserDocumentBackend,
   createSettingsStore,
   createUserDocumentStore,
+  MAX_ISSUES_CAP,
   type RankerSettings,
   type SettingsStore,
 } from "../../storage";
@@ -100,6 +101,21 @@ async function choose(label: string, option: string) {
 
 const selectValue = (testId: string) =>
   screen.getByTestId(`${testId}-select--control`);
+
+/** The text a control points at with aria-describedby. */
+function descriptionOf(control: HTMLElement) {
+  const ids = (control.getAttribute("aria-describedby") ?? "")
+    .split(/\s+/)
+    .filter(Boolean);
+  const text = ids
+    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .join(" ")
+    .trim();
+  // The select appends its own live-region id, so only require real text.
+  expect(ids.length).toBeGreaterThan(0);
+  expect(text).not.toBe("");
+  return text;
+}
 
 describe("SettingsPanel", () => {
   it("is collapsed by default and loads link types only once, when first opened", async () => {
@@ -350,13 +366,42 @@ describe("SettingsPanel", () => {
       "Pull blockers up"
     );
     expect(
-      screen.getByText("When a blocker ranks below the work it blocks")
+      screen.getByText(/Warn reports work that started before its blocker/)
     ).toBeVisible();
     await choose("Inversions", "Warn");
     await waitFor(async () =>
       expect((await store.get()).inversionPolicy).toBe("warn")
     );
     expect(selectValue("settings-inversions")).toHaveTextContent("Warn");
+  });
+
+  it("describes every setting", async () => {
+    await renderPanel();
+    expect(descriptionOf(screen.getByLabelText("Link types"))).toContain(
+      "Blocks"
+    );
+    const todoOrder = descriptionOf(screen.getByLabelText("To Do order"));
+    expect(todoOrder).toContain("Keep current rank");
+    expect(todoOrder).toContain("Priority");
+    expect(todoOrder).toContain("Dates");
+    expect(todoOrder).toContain("Created");
+    expect(descriptionOf(screen.getByLabelText("Start date field"))).toContain(
+      "Dates"
+    );
+    expect(descriptionOf(screen.getByLabelText("End date field"))).toContain(
+      "other date alone"
+    );
+    expect(descriptionOf(screen.getByLabelText("Inversions"))).toContain(
+      "blocker"
+    );
+    const max = screen.getByLabelText("Max issues");
+    expect(descriptionOf(max)).toContain("cap");
+    expect(descriptionOf(max)).toContain(String(MAX_ISSUES_CAP));
+
+    // The description stays reachable while the field reports an error.
+    fireEvent.change(max, { target: { value: "0" } });
+    fireEvent.blur(max);
+    expect(descriptionOf(max)).toContain(MAX_ISSUES_ERROR);
   });
 
   it("saves a valid max issues and rejects anything else", async () => {

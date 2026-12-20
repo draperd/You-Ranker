@@ -23,3 +23,15 @@ test("names the project on the emulated project page", async ({ page }) => {
   await expect(page.getByText("Project YR", { exact: true })).toBeVisible();
   await expect(page.getByText("All projects", { exact: true })).toHaveCount(0);
 });
+
+test("opens the in-app help and closes it with Escape", async ({ page }) => {
+  await gotoApp(page);
+  await page.getByRole("button", { name: "Help" }).click();
+  const dialog = page.getByTestId("help-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "What it does" })
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});

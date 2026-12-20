@@ -198,6 +198,17 @@ describe("App", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("opens and closes the in-app help", async () => {
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "Help" }));
+    const dialog = await screen.findByTestId("help-dialog");
+    expect(
+      within(dialog).getByRole("heading", { name: "What it does" })
+    ).toBeVisible();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByTestId("help-dialog")).not.toBeInTheDocument();
+  });
+
   it("covers all projects on the global page and shows the empty state", async () => {
     await renderApp();
     expect(screen.getByText("All projects")).toBeVisible();
