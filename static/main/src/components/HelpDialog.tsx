@@ -84,9 +84,12 @@ export function HelpDialog({ isOpen, onClose }: HelpDialogProps) {
               </Box>
               <Box as="li">
                 <Text as="p">
-                  Check the automatic re-fetch for &ldquo;✓ 0 further
-                  moves&rdquo;, and use Undo last apply if the result isn&apos;t
-                  what you wanted.
+                  After Apply the app re-reads the order and checks it: &ldquo;✓
+                  Ranked N issues in M calls — already in order&rdquo; means it
+                  worked; &ldquo;⚠ N issues still out of order&rdquo; means Jira
+                  didn&apos;t hold the plan, and Run again replans from the new
+                  reality. Use Undo last apply if the result isn&apos;t what you
+                  wanted.
                 </Text>
               </Box>
             </Box>

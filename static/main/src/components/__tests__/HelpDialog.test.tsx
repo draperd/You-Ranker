@@ -30,6 +30,15 @@ describe("HelpDialog", () => {
     );
   });
 
+  it("quotes the apply-verification messages the app really shows", () => {
+    renderDialog();
+    const dialog = screen.getByTestId("help-dialog");
+    expect(dialog).toHaveTextContent("already in order");
+    expect(dialog).toHaveTextContent("issues still out of order");
+    expect(dialog).toHaveTextContent("Undo last apply");
+    expect(dialog).not.toHaveTextContent("0 further moves");
+  });
+
   it("closes with the footer button", () => {
     const { onClose } = renderDialog();
     const dialog = screen.getByTestId("help-dialog");
